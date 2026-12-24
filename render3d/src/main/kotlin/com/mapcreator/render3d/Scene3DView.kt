@@ -55,7 +55,9 @@ class Scene3DView(ctx: Context, private val host: Scene3DHost) : GLSurfaceView(c
     }
 
     fun setPreset(v: ViewPreset) { preset = v; camera.preset(v); refresh() }
-    fun frame(b: Aabb?) { if (b != null) { camera.frame(b); refresh() } }
+    private var pendingFrame: Aabb? = null
+    /** Si el visor todavía no tiene tamaño, encuadra apenas lo tenga. */
+    fun frame(b: Aabb?) { if (b != null) { if (width == 0) pendingFrame = b; camera.frame(b, aspect()); refresh() } }
     fun change(f: Camera.() -> Unit) { camera.f(); refresh() }
     private fun aspect() = if (height > 0) width.toFloat() / height else 1f
 
@@ -64,7 +66,7 @@ class Scene3DView(ctx: Context, private val host: Scene3DHost) : GLSurfaceView(c
         renderer.frame = Frame(p, selection, c.viewProj(aspect()), c.eye(), c.right(), c.up(), c.target, c.dist, c.ortho, preset, tool, axis, pivot, showGrid, showCol, showMk, wire, faces, retro)
         requestRender()
     }
-    override fun onSizeChanged(w: Int, h: Int, ow: Int, oh: Int) { super.onSizeChanged(w, h, ow, oh); refresh() }
+    override fun onSizeChanged(w: Int, h: Int, ow: Int, oh: Int) { super.onSizeChanged(w, h, ow, oh); pendingFrame?.let { camera.frame(it, aspect()) }; pendingFrame = null; refresh() }
 
     fun ray(x: Float, y: Float) = camera.ray(x / width * 2 - 1, 1 - y / height * 2, aspect())
     /** Posición en pantalla de un punto del mundo, o null si está detrás de la cámara. */

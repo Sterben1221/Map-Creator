@@ -47,6 +47,8 @@ class Camera {
         when (v) { ViewPreset.TOP -> { yaw = 0f; pitch = 89.9f } ViewPreset.FRONT -> { yaw = 0f; pitch = 0f } ViewPreset.SIDE -> { yaw = 90f; pitch = 0f } ViewPreset.PERSPECTIVE -> { yaw = 35f; pitch = 30f } }
     }
     fun frame(b: Aabb) { target = b.center; dist = max(1.5f, b.size.length() * 1.05f) }
+    /** Encuadre que aprovecha pantallas verticales: se aleja solo lo necesario para que entre el ancho. */
+    fun frame(b: Aabb, aspect: Float) { frame(b); dist = max(1.5f, b.size.length() * .8f / min(1f, max(.3f, aspect))) }
 
     /** Rayo desde coordenadas normalizadas de pantalla (-1..1, Y hacia arriba). */
     fun ray(nx: Float, ny: Float, aspect: Float): Ray {

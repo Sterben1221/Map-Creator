@@ -38,6 +38,11 @@ object App {
     var report by mutableStateOf<Pair<String, List<String>>?>(null)
     var autosaveSeconds by mutableStateOf(30)
     var maxImport by mutableStateOf(512)
+    /** Botones chicos y sin nombre, para dejarle más lugar al mapa. */
+    var compact by mutableStateOf(true); private set
+    /** Solo el mapa en pantalla: sin barras de la aplicación ni del sistema. */
+    var mapOnly by mutableStateOf(false); private set
+    var onFullscreen: ((Boolean) -> Unit)? = null
     /** Visor 3D activo; la actividad lo pausa cuando la aplicación pasa a segundo plano. */
     var view3d: Scene3DView? = null
     private var autosaved = 0L
@@ -48,12 +53,15 @@ object App {
     fun init(c: Context) {
         if (ready) return
         ready = true; ctx = c.applicationContext; prefs = ctx.getSharedPreferences("ajustes", Context.MODE_PRIVATE)
-        autosaveSeconds = prefs.getInt("autosave", 30); maxImport = prefs.getInt("maxImport", 512)
+        autosaveSeconds = prefs.getInt("autosave", 30); maxImport = prefs.getInt("maxImport", 512); compact = prefs.getBoolean("compact", true)
         store = ProjectStore(ctx.filesDir); library = LibraryStore(ctx.filesDir)
         if (!prefs.getBoolean("ejemplos", false)) installExamples() else refresh()
         tick()
     }
     fun setPrefs(autosave: Int, importSide: Int) { autosaveSeconds = autosave; maxImport = importSide; prefs.edit().putInt("autosave", autosave).putInt("maxImport", importSide).apply() }
+
+    fun chooseCompact(on: Boolean) { compact = on; prefs.edit().putBoolean("compact", on).apply() }
+    fun showMapOnly(on: Boolean) { mapOnly = on; onFullscreen?.invoke(on) }
 
     fun installExamples() = run("Preparando los ejemplos", {
         for (n in ctx.assets.list("ejemplos") ?: emptyArray()) store.import(ctx.assets.open("ejemplos/$n").use { it.readBytes() }); store.list()

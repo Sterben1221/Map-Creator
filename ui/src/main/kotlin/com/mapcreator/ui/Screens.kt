@@ -102,6 +102,7 @@ fun insertLibrary(e: EditorState, id: String) { val at = e.insertAt(); App.run("
     BackHandler { App.screen = Screen.HOME }
     Column(Modifier.fillMaxSize()) { Header("Ajustes", { App.screen = Screen.HOME })
         Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp)) {
+            Section("Tamaño de los botones"); Label("Los compactos dejan más lugar para el mapa. Mantené apretado un icono para ver su nombre."); Chips(listOf(true, false), App.compact, { if (it) "Compactos" else "Grandes con nombre" }) { App.chooseCompact(it) }
             Section("Copia de recuperación automática"); Label("Guarda aparte lo que estás haciendo, sin tocar tu proyecto, por si la aplicación se cierra."); Chips(listOf(0, 15, 30, 60, 180), App.autosaveSeconds, { if (it == 0) "No usar" else if (it < 60) "$it s" else "${it / 60} min" }) { App.setPrefs(it, App.maxImport) }
             Section("Tamaño máximo de textura al importar"); Label("Las imágenes más grandes se reducen. Valores altos usan más memoria."); Chips(listOf(128, 256, 512, 1024), App.maxImport, { "$it px" }) { App.setPrefs(App.autosaveSeconds, it) }
             Section("Ejemplos"); Label("Agrega otra vez los tres proyectos de ejemplo."); Gap(); Btn("Restaurar ejemplos") { App.installExamples() }
@@ -109,7 +110,8 @@ fun insertLibrary(e: EditorState, id: String) { val at = e.insertAt(); App.run("
 }
 
 private val HELP = listOf(
-    "Moverse en 3D" to listOf("Un dedo sobre el vacío gira la cámara; en vistas superior, frontal y lateral la desplaza.", "Dos dedos acercan, alejan, desplazan y giran la vista.", "Los botones de la derecha hacen lo mismo sin gestos. «Vuelo» muestra flechas para recorrer el escenario."),
+    "Moverse en 3D" to listOf("Un dedo sobre el vacío gira la cámara; en vistas superior, frontal y lateral la desplaza.", "Dos dedos acercan, alejan, desplazan y giran la vista.", "El botón de la cámara tiene las mismas acciones sin gestos. «Vuelo» muestra flechas para recorrer el escenario."),
+    "Más lugar para el mapa" to listOf("El botón de las cuatro esquinas deja solo el mapa. Tocalo otra vez, o usá Atrás, para volver.", "El primer botón de abajo abre los paneles. Arrastrá el borde de arriba de un panel para agrandarlo, achicarlo o cerrarlo.", "En Ajustes podés volver a los botones grandes con nombre."),
     "Construir" to listOf("Abrí Construir y tocá una pieza: aparece donde mira la cámara.", "Con Mover, Rotar o Escalar activo, arrastrá el objeto o uno de sus ejes de color. Los botones − y + hacen pasos exactos.", "Mantené apretado un objeto para ver el menú con duplicar, apoyar, agrupar y eliminar.", "Para unir habitaciones, activá «Varios», elegí dos y tocá Conectar."),
     "Geometría propia" to listOf("Vértices: tocá un punto y arrastralo. Con radio mayor que cero arrastra también lo cercano.", "Caras: tocá caras para extruirlas, borrarlas o darles otro material.", "Esculpir: arrastrá el dedo sobre un terreno para levantarlo o hundirlo."),
     "Mapa 2D" to listOf("Elegí 2D arriba. Pintá con un dedo y movete con dos.", "Seleccionar marca una zona para copiar, cortar, duplicar o pegar.", "En Mapa podés convertir la cuadrícula en geometría y colisiones 3D."),

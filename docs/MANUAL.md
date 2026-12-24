@@ -12,17 +12,27 @@
 
 La plataforma se puede cambiar después desde el editor.
 
+## Pantalla del editor
+
+En vertical hay una fila angosta arriba, el mapa, y una fila de herramientas abajo.
+
+- El primer botón de abajo abre la lista de paneles; el **+** abre Construir (o Tiles, en 2D).
+- Los paneles se agrandan, achican o cierran arrastrando su encabezado, o con sus botones.
+- Duplicar, eliminar, propiedades y los ejes aparecen al elegir algo.
+- El botón de las cuatro esquinas deja solo el mapa. El mismo botón, o Atrás, trae todo de vuelta.
+- Mantené apretado un icono para ver su nombre. En Ajustes se puede volver a los botones grandes con nombre.
+
 ## Visor 3D
 
 | Acción | Gesto | Botón |
 |---|---|---|
 | Seleccionar | Toque | Panel Objetos |
-| Girar la cámara | Un dedo en el vacío, o dos dedos rotando | Vistas > Girar |
-| Desplazar | Dos dedos | Vuelo |
-| Acercar | Dos dedos | + y − |
+| Girar la cámara | Un dedo en el vacío, o dos dedos rotando | Cámara > Girar |
+| Desplazar | Dos dedos | Cámara > Vuelo |
+| Acercar | Dos dedos | Cámara > Acercar y Alejar |
 | Menú del objeto | Mantener apretado | Barra inferior |
 
-En **Vistas** están perspectiva, superior, frontal y lateral, el alambre y los efectos de época.
+En el botón de la cámara están perspectiva, superior, frontal y lateral, el alambre y los efectos de época.
 
 ## Transformar
 

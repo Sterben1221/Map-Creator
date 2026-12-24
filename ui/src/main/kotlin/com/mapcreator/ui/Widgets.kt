@@ -1,10 +1,12 @@
 package com.mapcreator.ui
 
 import android.graphics.Bitmap
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -55,22 +57,23 @@ fun fmt(v: Float, dec: Int): String { val s = String.format(Locale.US, "%.${dec}
 @Composable fun Section(t: String) = Text(t, Modifier.padding(top = 14.dp, bottom = 4.dp), color = Ui.text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
 @Composable fun Gap(h: Int = 8) = Spacer(Modifier.height(h.dp))
 
-/** Botón de herramienta: 48 dp de alto como mínimo para tocarlo cómodo con el dedo. */
-@Composable fun ToolBtn(icon: Int, label: String, on: Boolean = false, enabled: Boolean = true, showLabel: Boolean = true, onClick: () -> Unit) =
-    Column(Modifier.alpha(if (enabled) 1f else .35f).clip(Ui.shape).background(if (on) Ui.accent else Color.Transparent).clickable(enabled = enabled, onClickLabel = label, onClick = onClick).heightIn(min = 48.dp).widthIn(min = 48.dp).padding(horizontal = 6.dp, vertical = 5.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+/** Botón de herramienta. En modo compacto muestra solo el icono; al mantenerlo apretado dice su nombre. */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable fun ToolBtn(icon: Int, label: String, on: Boolean = false, enabled: Boolean = true, showLabel: Boolean = true, onClick: () -> Unit) { val names = showLabel && !App.compact; val side = if (App.compact) 40.dp else 48.dp
+    Column(Modifier.alpha(if (enabled) 1f else .35f).clip(Ui.shape).background(if (on) Ui.accent else Color.Transparent).combinedClickable(enabled = enabled, onClickLabel = label, onLongClickLabel = "Ver nombre", onLongClick = { App.say(label) }, onClick = onClick).heightIn(min = side).widthIn(min = side).padding(horizontal = if (names) 6.dp else 0.dp, vertical = if (names) 5.dp else 0.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
         val c = if (on) Ui.onAccent else Ui.text
-        Ico(icon, if (showLabel) null else label, c, if (showLabel) 20.dp else 24.dp); if (showLabel) Text(label, color = c, fontSize = 11.sp, maxLines = 1) }
+        Ico(icon, if (names) null else label, c, if (names || App.compact) 20.dp else 24.dp); if (names) Text(label, color = c, fontSize = 11.sp, maxLines = 1) } }
 
 @Composable fun Btn(label: String, modifier: Modifier = Modifier, primary: Boolean = false, enabled: Boolean = true, danger: Boolean = false, icon: Int? = null, onClick: () -> Unit) =
-    Row(modifier.alpha(if (enabled) 1f else .4f).clip(Ui.shape).background(if (primary) Ui.accent else Ui.raised).clickable(enabled = enabled, onClick = onClick).heightIn(min = 46.dp).padding(horizontal = 12.dp, vertical = 8.dp), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
+    Row(modifier.alpha(if (enabled) 1f else .4f).clip(Ui.shape).background(if (primary) Ui.accent else Ui.raised).clickable(enabled = enabled, onClick = onClick).heightIn(min = if (App.compact) 38.dp else 46.dp).padding(horizontal = if (App.compact) 6.dp else 12.dp, vertical = if (App.compact) 5.dp else 8.dp), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
         val c = if (primary) Ui.onAccent else if (danger) Ui.danger else Ui.text
-        if (icon != null) { Ico(icon, null, c, 20.dp); Spacer(Modifier.width(8.dp)) }; Text(label, color = c, fontSize = 14.sp, lineHeight = 18.sp, fontWeight = if (primary) FontWeight.SemiBold else FontWeight.Normal) }
+        if (icon != null) { Ico(icon, null, c, 20.dp); Spacer(Modifier.width(8.dp)) }; Text(label, color = c, fontSize = if (App.compact) 12.sp else 14.sp, lineHeight = if (App.compact) 15.sp else 18.sp, fontWeight = if (primary) FontWeight.SemiBold else FontWeight.Normal) }
 
 /** Botones en filas de cols columnas iguales. */
 @Composable fun <T> ButtonGrid(items: List<T>, cols: Int, content: @Composable (T, Modifier) -> Unit) = Column(verticalArrangement = Arrangement.spacedBy(6.dp)) { for (r in items.chunked(cols)) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) { for (i in r) content(i, Modifier.weight(1f)); repeat(cols - r.size) { Spacer(Modifier.weight(1f)) } } }
 
 @Composable fun Chip(label: String, on: Boolean, color: Color? = null, onClick: () -> Unit) =
-    Row(Modifier.clip(Ui.shape).background(if (on) Ui.accent else Ui.raised).clickable(onClick = onClick).heightIn(min = 42.dp).padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) { if (color != null) { Box(Modifier.size(12.dp).clip(RoundedCornerShape(3.dp)).background(color)); Spacer(Modifier.width(7.dp)) }; Text(label, color = if (on) Ui.onAccent else Ui.text, fontSize = 13.sp, maxLines = 1) }
+    Row(Modifier.clip(Ui.shape).background(if (on) Ui.accent else Ui.raised).clickable(onClick = onClick).heightIn(min = if (App.compact) 34.dp else 42.dp).padding(horizontal = if (App.compact) 9.dp else 12.dp), verticalAlignment = Alignment.CenterVertically) { if (color != null) { Box(Modifier.size(12.dp).clip(RoundedCornerShape(3.dp)).background(color)); Spacer(Modifier.width(7.dp)) }; Text(label, color = if (on) Ui.onAccent else Ui.text, fontSize = if (App.compact) 12.sp else 13.sp, maxLines = 1) }
 @Composable fun <T> Chips(items: List<T>, sel: T?, label: (T) -> String, color: (T) -> Color? = { null }, onPick: (T) -> Unit) = Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(vertical = 3.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) { for (i in items) Chip(label(i), i == sel, color(i)) { onPick(i) } }
 
 @Composable fun Toggle(label: String, on: Boolean, onChange: (Boolean) -> Unit) = Row(Modifier.fillMaxWidth().clickable { onChange(!on) }.heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) { Text(label, Modifier.weight(1f).padding(end = 8.dp), color = Ui.text, fontSize = 14.sp); Switch(on, onChange) }

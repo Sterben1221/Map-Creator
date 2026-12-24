@@ -3,6 +3,7 @@ package com.mapcreator.ui
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -14,6 +15,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.mapcreator.collision.CollisionOps
@@ -25,7 +27,12 @@ import com.mapcreator.render2d.Tool2D
 import com.mapcreator.render3d.Tool3D
 import com.mapcreator.textures.*
 
-@Composable fun PanelContent(e: EditorState, p: Panel) { Row(Modifier.fillMaxWidth().padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) { Text(p.label, Modifier.weight(1f), color = Ui.text, fontSize = 15.sp); ToolBtn(R.drawable.ic_close, "Cerrar panel", showLabel = false) { e.panel = null } }
+/** sheet = panel inferior de la pantalla vertical: se arrastra desde el encabezado para agrandarlo, achicarlo o cerrarlo. */
+@Composable fun PanelContent(e: EditorState, p: Panel, sheet: Boolean = false) { var drag by remember { mutableStateOf(0f) }
+    fun size(up: Boolean) { if (up) e.tall = true else if (e.tall) e.tall = false else e.panel = null }
+    val grip = if (sheet) Modifier.pointerInput(Unit) { detectVerticalDragGestures(onDragStart = { drag = 0f }, onDragEnd = { if (drag < -24.dp.toPx()) size(true) else if (drag > 24.dp.toPx()) size(false) }) { _, y -> drag += y } } else Modifier
+    Box(grip.fillMaxWidth()) { if (sheet) Box(Modifier.align(Alignment.TopCenter).padding(top = 4.dp).size(36.dp, 3.dp).clip(Ui.shape).background(Ui.muted))
+        Row(Modifier.fillMaxWidth().padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) { Text(p.label, Modifier.weight(1f), color = Ui.text, fontSize = 14.sp); if (sheet) ToolBtn(if (e.tall) R.drawable.ic_down else R.drawable.ic_up, if (e.tall) "Achicar panel" else "Agrandar panel", showLabel = false) { e.tall = !e.tall }; ToolBtn(R.drawable.ic_close, "Cerrar panel", showLabel = false) { e.panel = null } } }
     if (p == Panel.OBJECTS) ObjectsPanel(e) else key(p) { Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(start = 12.dp, end = 12.dp, bottom = 20.dp)) { when (p) {
         Panel.BUILD -> BuildPanel(e); Panel.PROPS -> PropsPanel(e); Panel.MATERIALS -> MaterialsPanel(e); Panel.TEXTURES -> TexturesPanel(e); Panel.COLLISION -> if (e.mode2d) Collision2DPanel(e) else CollisionPanel(e); Panel.GAME -> GamePanel(e)
         Panel.LAYERS -> if (e.mode2d) Layers2DPanel(e) else LayersPanel(e); Panel.CONVERT -> ConvertPanel(e); Panel.SCENE -> ScenePanel(e); Panel.TILES -> TilesPanel(e); Panel.MAP -> MapPanel(e); Panel.OBJECTS -> {} } } } }
@@ -38,15 +45,15 @@ import com.mapcreator.textures.*
     val g = when (e.project.platform) { Platform.PS1 -> Gen.PS1; Platform.PS2 -> Gen.PS2; else -> gen }
     Chips(listOf("Piezas", "Habitaciones") + Prefabs.categories, cat, { it }) { cat = it }; Gap(4)
     when (cat) {
-        "Piezas" -> { Label("Zona"); Chips(Space.entries, space, { it.label }) { space = it }; Gap(4); ButtonGrid(PrimKind.entries, 3) { k, m -> Btn(k.label, m) { val at = e.insertAt().let { a -> if (k == PrimKind.CEILING) a.copy(y = 3f) else if (k == PrimKind.FLOOR) a.copy(y = -.1f) else a }; e.insert("Crear ${k.label.lowercase()}") { ObjectOps.addPrimitive(it, k, at, e.layer, g, space) } } } }
+        "Piezas" -> { ButtonGrid(PrimKind.entries, if (App.compact) 4 else 3) { k, m -> Btn(k.label, m) { val at = e.insertAt().let { a -> if (k == PrimKind.CEILING) a.copy(y = 3f) else if (k == PrimKind.FLOOR) a.copy(y = -.1f) else a }; e.insert("Crear ${k.label.lowercase()}") { ObjectOps.addPrimitive(it, k, at, e.layer, g, space) } } }; Gap(); Label("Marcar las piezas nuevas como"); Chips(Space.entries, space, { it.label }) { space = it } }
         "Habitaciones" -> RoomsBlock(e)
-        else -> { val list = Prefabs.all.filter { it.category == cat }; ButtonGrid(list, 2) { f, m -> PrefabCard(f, g, m) { e.insert("Agregar ${f.name.lowercase()}") { ObjectOps.addPrefab(it, f, e.insertAt(), e.layer, g) } } } }
+        else -> { val list = Prefabs.all.filter { it.category == cat }; ButtonGrid(list, if (App.compact) 4 else 2) { f, m -> PrefabCard(f, g, m) { e.insert("Agregar ${f.name.lowercase()}") { ObjectOps.addPrefab(it, f, e.insertAt(), e.layer, g) } } } }
     }
 }
 
 private val thumbs = HashMap<String, Image>()
 @Composable private fun PrefabCard(f: Prefab, g: Gen, m: Modifier, onClick: () -> Unit) { val i = remember(f.id, g) { thumbs.getOrPut("${f.id}$g") { val p = Project.create("m", Platform.PS2, MapType.MAP_3D, 1, 1); val q = ObjectOps.addPrefab(p, f, Vec3.ZERO, Layer.DEFAULT, g).first; val c = Camera(); c.frame(q.sceneBounds()!!); c.dist *= .8f; SoftRenderer.render(q, 96, 72, c, rgb(40, 46, 55)) } }
-    Column(m.clip(Ui.shape).background(Ui.raised).clickable(onClick = onClick).padding(6.dp), horizontalAlignment = Alignment.CenterHorizontally) { Pic(i, Modifier.fillMaxWidth().height(72.dp)); OneLine(f.name, size = 12) } }
+    Column(m.clip(Ui.shape).background(Ui.raised).clickable(onClick = onClick).padding(if (App.compact) 3.dp else 6.dp), horizontalAlignment = Alignment.CenterHorizontally) { Pic(i, Modifier.fillMaxWidth().height(if (App.compact) 52.dp else 72.dp)); OneLine(f.name, size = if (App.compact) 10 else 12) } }
 
 @Composable private fun RoomsBlock(e: EditorState) {
     var w by remember { mutableStateOf(6f) }; var d by remember { mutableStateOf(6f) }; var h by remember { mutableStateOf(3f) }; var roof by remember { mutableStateOf(true) }

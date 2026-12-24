@@ -33,7 +33,10 @@ class EditorState(p: Project) : Scene3DHost, Map2DHost {
     val canRedo: Boolean get() { rev; return session.canRedo }
 
     var mode2d by mutableStateOf(p.mapType == MapType.MAP_2D)
-    var panel by mutableStateOf<Panel?>(if (p.mapType == MapType.MAP_2D) Panel.TILES else Panel.BUILD)
+    var panel by mutableStateOf<Panel?>(null)
+    /** Panel agrandado (solo en vertical). */
+    var tall by mutableStateOf(false)
+    var zoomButtons by mutableStateOf(false)
 
     // 3D
     var tool by mutableStateOf(Tool3D.SELECT)
