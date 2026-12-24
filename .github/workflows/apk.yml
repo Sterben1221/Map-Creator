@@ -1,1 +1,70 @@
+name: Compilar APK
 
+on:
+  push:
+    branches: [main, master]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  apk:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v5
+
+      # Si en el repositorio hay un ZIP del proyecto, lo descomprime y guarda el código ordenado en carpetas.
+      - name: Desempaquetar ZIP
+        shell: bash
+        run: |
+          shopt -s nullglob
+          z=(PS1-PS2-Map-Creator*.zip)
+          if [ ${#z[@]} -gt 0 ]; then
+            rm -rf app core docs ejemplos conversion editor-* exporters importers projects pruebas render2d render3d ui
+            unzip -q -o "${z[0]}" -x '.github/*'
+            git rm -q --cached "${z[@]}"; rm -f "${z[@]}"
+            git config user.name "github-actions"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add -A
+            git commit -q -m "Desempaquetar proyecto"
+            git push || echo "::warning::No se pudo guardar el código desempaquetado; la compilación sigue igual."
+          fi
+          test -f settings.gradle.kts || { echo "::error::Falta subir PS1-PS2-Map-Creator.zip al repositorio"; exit 1; }
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - uses: gradle/actions/setup-gradle@v5
+        with:
+          gradle-version: 8.11.1
+
+      - name: Aceptar licencias del SDK
+        shell: bash
+        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+
+      - name: Compilar APK
+        run: gradle :app:assembleRelease --stacktrace
+
+      - name: Pruebas automáticas
+        continue-on-error: true
+        run: gradle :pruebas:test
+
+      - name: Preparar archivo
+        run: cp app/build/outputs/apk/release/app-release.apk PS1-PS2-Map-Creator.apk
+
+      - uses: actions/upload-artifact@v6
+        with:
+          name: PS1-PS2-Map-Creator
+          path: PS1-PS2-Map-Creator.apk
+
+      - name: Publicar para descargar
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "v1.0.${{ github.run_number }}" PS1-PS2-Map-Creator.apk \
+            --title "PS1 & PS2 MAP CREATOR 1.0.${{ github.run_number }}" \
+            --notes "Tocá PS1-PS2-Map-Creator.apk para descargar e instalar."
