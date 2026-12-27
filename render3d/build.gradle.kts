@@ -11,4 +11,4 @@ android {
     kotlinOptions { jvmTarget = "17" }
 }
 
-dependencies { api(project(":core")) }
+dependencies { api(project(":core")); api(project(":editor-map")) }

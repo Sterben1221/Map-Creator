@@ -1,6 +1,7 @@
 package com.mapcreator
 
 import com.mapcreator.collision.CollisionOps
+import com.mapcreator.collision.Solids
 import com.mapcreator.conversion.*
 import com.mapcreator.core.*
 import com.mapcreator.ejemplos.Ejemplos
@@ -153,4 +154,50 @@ class PruebasTest {
         val s = EditorSession(q); s.gesture("x") { ObjectOps.delete(it, setOf(a)) }; s.cancelGesture(); assertEquals(2, s.project.objects.size); assertFalse(s.canUndo) }
     @Test fun colocarTodo() { val ls = listOf(Piece.RoomBox(5f, 3f, 4f, true), Piece.Volume(CollisionShape.BOX, CollisionKind.WATER, Vec3(2f, 2f, 2f)), Piece.Volume(CollisionShape.CYLINDER, CollisionKind.DAMAGE, Vec3(2f, 2f, 2f)), Piece.Library(ObjectOps.subset(Ejemplos.mapa3d(), setOf(Ejemplos.mapa3d().objects[0].id), "x").let { Ejemplos.combinado().let { c -> ObjectOps.subset(c, setOf(c.objects[2].id), "x") } })) + MarkerType.entries.map { Piece.Mark(it) } + Prefabs.all.map { Piece.Object(it, Gen.PS1) }
         for (x in ls) { val r = Placer.place(base(), x, floorAt(2.2f, 1.1f), null, cfg); assertTrue(x.label, r.ids.isNotEmpty()); if (x.stretches) assertTrue(Placer.place(base(), x, floorAt(0f, 0f), Vec3(6f, 0f, 5f), cfg).ids.isNotEmpty()) }; val z = Placer.place(base(), Piece.RoomBox(5f, 3f, 4f, true), floorAt(0f, 0f), Vec3(6f, 0f, 5f), cfg).project.rooms[0]; assertEquals(6f, z.w, 0f); near(z.pos, Vec3(3f, 0f, 2.5f)) }
+
+    // ---- Sólidos y modo Probar mapa ----
+    @Test fun solidosConHuecos() { for (f in Prefabs.all) { val m = f.build(Gen.PS2); val b = Solids.boxes(m) ?: continue; assertTrue(f.id, b.isNotEmpty() && b.size < 60); val lo = b.map { it.min }.reduce(Vec3::min); near(lo, m.bounds.min, .01f); for (i in b.indices) for (j in 0 until i) { val x = minOf(b[i].max.x, b[j].max.x) - maxOf(b[i].min.x, b[j].min.x); val y = minOf(b[i].max.y, b[j].max.y) - maxOf(b[i].min.y, b[j].min.y); val z = minOf(b[i].max.z, b[j].max.z) - maxOf(b[i].min.z, b[j].min.z); assertFalse(f.id, x > .002f && y > .002f && z > .002f) } }
+        val w = Prefabs.all.first { it.id == "walldoor" }.build(Gen.PS2); val b = Solids.boxes(w)!!; assertEquals((4f * 3f - 1.6f * 2.2f) * .2f, b.map { it.size.x * it.size.y * it.size.z }.sum(), .01f); assertNull(Solids.boxes(Prefabs.all.first { it.id == "barrel" }.build(Gen.PS2)))
+        val (p, id) = ObjectOps.addPrefab(base(), Prefabs.all.first { it.id == "walldoor" }, Vec3.ZERO, Layer.DEFAULT); val c = CollisionOps.fromObject(p, id, CollisionShape.BOX, CollisionKind.BLOCKED).collisions; assertEquals(3, c.size); assertTrue(c.none { abs(it.pos.x) < it.size.x / 2 && it.pos.y - it.size.y / 2 < 1f }) }
+    private fun walk(s: PlaySession, to: Vec3, max: Float = 12f): Boolean { var t = 0f; while (t < max) { val d = (to - s.pos).copy(y = 0f); if (d.length() < .15f) return true; s.yaw = Math.toDegrees(Math.atan2(d.x.toDouble(), d.z.toDouble())).toFloat(); s.step(1 / 60f, 0f, 1f, false); t += 1 / 60f }; return false }
+    private fun spawnAt(p: Project, v: Vec3) = SceneOps.addMarker(p, MarkerType.PLAYER_SPAWN, v).first
+    @Test fun caminarPorHabitaciones() { val (p1, a) = RoomOps.add(base(), Vec3.ZERO, 6f, 3f, 6f, Layer.DEFAULT)
+    val (p2, b) = RoomOps.add(p1, Vec3(12f, 0f, 1f), 6f, 3f, 6f, Layer.DEFAULT); val q = spawnAt(RoomOps.connect(p2, a, b), Vec3.ZERO); val s = PlaySession(q, Vec3.ZERO); assertEquals(0f, s.pos.y, .001f)
+        assertTrue(walk(s, Vec3(2.4f, 0f, .5f))); assertTrue("pasa por la puerta", walk(s, Vec3(12f, 0f, .5f))); assertFalse("no atraviesa paredes", walk(s, Vec3(12f, 0f, 9f), 3f)); assertTrue(s.pos.z < 3.75f); assertEquals(0f, s.pos.y, .01f)
+        val d = Placer.place(p1, Piece.Object(Prefabs.all.first { it.id == "door" }, Gen.PS2), Placer.surface(p1, Ray(Vec3(0f, 1f, 9f), Vec3(0f, 0f, -1f)))!!, null, cfg).project; assertTrue("la puerta se abre", walk(PlaySession(spawnAt(d, Vec3.ZERO), Vec3.ZERO), Vec3(0f, 0f, 3.5f))) }
+    @Test fun subirBajarYSaltar() { val floor = ObjectOps.addPrimitive(base(), PrimKind.FLOOR, Vec3(0f, -.1f, 0f), Layer.DEFAULT).let { (p, i) -> ObjectOps.setPrim(p, i, p.objectMap[i]!!.prim!!.copy(w = 30f, d = 30f)) }
+        fun with(k: PrimKind, h: Float) = Placer.place(floor, Piece.Prim(k, Gen.PS2, Space.ANY), floorAt(0f, 0f), Vec3(5f, 0f, 0f), cfg).let { r -> val i = r.ids.first(); ObjectOps.setPrim(r.project, i, r.project.objectMap[i]!!.prim!!.copy(h = h)) }
+        for ((k, h) in listOf(PrimKind.STAIRS to 2f, PrimKind.RAMP to 2f)) { val s = PlaySession(spawnAt(with(k, h), Vec3(-2f, 0f, 0f)), Vec3.ZERO); assertTrue("$k", walk(s, Vec3(4.8f, 0f, 0f))); assertTrue("$k ${s.pos.y}", s.pos.y > 1.7f); assertTrue(walk(s, Vec3(-2f, 0f, 0f))); assertEquals(0f, s.pos.y, .02f) }
+        val c = ObjectOps.addPrefab(floor, Prefabs.all.first { it.id == "crate" }, Vec3(2f, 0f, 0f), Layer.DEFAULT).first; val s = PlaySession(spawnAt(c, Vec3.ZERO), Vec3.ZERO); assertFalse("el cajón frena", walk(s, Vec3(2f, 0f, 0f), 2f)); assertEquals(1.18f, s.pos.x, .03f); s.yaw = 90f; repeat(60) { s.step(1 / 60f, 0f, 1f, it == 0) }; assertTrue("salta encima o lo cruza", s.pos.y > .9f || s.pos.x > 2.8f)
+        val h = PlaySession(spawnAt(with(PrimKind.CUBE, 1f), Vec3(-3f, 0f, 0f)), Vec3.ZERO); h.look(-90f, 0f); assertTrue(h.yaw != 0f); val f = PlaySession(spawnAt(floor, Vec3.ZERO), Vec3.ZERO); assertFalse(walk(f, Vec3(40f, 0f, 0f), 9f)); assertNotNull(f.message) }
+    @Test fun zonasDeJuego() { val (f, i) = ObjectOps.addPrimitive(base(), PrimKind.FLOOR, Vec3(0f, -.1f, 0f), Layer.DEFAULT)
+    var p = spawnAt(f, Vec3(-3f, 0f, 0f)); p = CollisionOps.add(p, CollisionShape.BOX, CollisionKind.DAMAGE, Vec3.ZERO).first; p = p.copy(collisions = p.collisions.map { it.copy(value = 300f) }); val s = PlaySession(p, Vec3.ZERO); walk(s, Vec3(3f, 0f, 0f), .75f); assertEquals("Te quedaste sin vida", s.message); near(s.pos, Vec3(-3f, 0f, 0f), 1.2f)
+        for ((n, e) in Ejemplos.todos()) if (e.objects.isNotEmpty()) { val q = PlaySession(e, Vec3.ZERO); repeat(300) { q.step(1 / 60f, .3f, 1f, it % 50 == 0); q.look(3f, 0f) }; assertTrue(n, q.pos.y > -1f) } }
+
+    @Test fun camaraDeProbarMapa() {
+        val s = com.mapcreator.map.PlaySession(Ejemplos.mapa3d(), Vec3.ZERO); val c = Camera()
+        for ((y, p) in listOf(0f to 0f, 90f to 20f, -130f to -40f)) { s.yaw = y; s.pitch = p; c.yaw = y + 180f; c.pitch = -p; val a = Math.toRadians(y.toDouble()); val b = Math.toRadians(p.toDouble())
+            val f = Vec3((Math.sin(a) * Math.cos(b)).toFloat(), Math.sin(b).toFloat(), (Math.cos(a) * Math.cos(b)).toFloat()); assertTrue((c.forward() - f).length() < 1e-3f); assertTrue((c.right() - Vec3(-Math.cos(a).toFloat(), 0f, Math.sin(a).toFloat())).length() < 1e-3f) }
+        // Mirar a la derecha gira hacia la derecha de la cámara, y arrastrar hacia arriba levanta la vista.
+        s.yaw = 0f; s.pitch = 0f; s.look(10f, -10f); assertTrue(Math.sin(Math.toRadians(s.yaw.toDouble())) < 0); assertTrue(s.pitch > 0) }
+
+    private fun celdas(c: String): List<String> = c.substringAfter("M_TILES[MAP_H] = {").substringBefore("};").lines().mapNotNull { Regex("\"([.#]+)\"").find(it)?.groupValues?.get(1) }
+    private fun numeros(c: String, n: String) = c.substringAfter("$n[] = {").substringBefore("};").split(',').mapNotNull { it.trim().toIntOrNull() }
+
+    @Test fun contraataque() {
+        val r = ContraataqueExporter.export(Ejemplos.mapa3d(), ExportOptions()); val c = String(r.files["map.c"]!!); val h = String(r.files["map.h"]!!)
+        for (f in listOf("map_init", "map_tile", "map_walkable", "map_collide", "map_ground", "map_ray", "map_los", "map_visible", "map_draw", "map_spawn_count", "map_spawn", "map_free_count", "map_free_cell", "map_bfs")) assertTrue(f, "$f(" in h && "$f(" in c)
+        val t = celdas(c); val w = Regex("MAP_W (\\d+)").find(h)!!.groupValues[1].toInt(); assertTrue(t.isNotEmpty() && t.all { it.length == w }); assertEquals(Regex("MAP_H (\\d+)").find(h)!!.groupValues[1].toInt(), t.size)
+        fun libre(i: Int) = t[i / w][i % w] == '.'
+        val a = numeros(c, "M_SP0"); val b = numeros(c, "M_SP1"); assertTrue(a.size >= 4 && b.size >= 4); assertTrue((a + b + numeros(c, "M_FREE")).all { libre(it) })
+        // Se puede ir caminando de un equipo al otro.
+        val seen = hashSetOf(a[0]); val q = ArrayDeque(listOf(a[0])); while (q.isNotEmpty()) { val i = q.removeFirst(); for ((dx, dz) in listOf(1 to 0, -1 to 0, 0 to 1, 0 to -1)) { val x = i % w + dx; val z = i / w + dz; if (x in 0 until w && z in t.indices && libre(z * w + x) && seen.add(z * w + x)) q.addLast(z * w + x) } }
+        assertTrue(b.all { it in seen }) }
+
+    @Test fun contraataqueExplicaLoQueFalta() {
+        fun falla(p: Project): String = try { ContraataqueExporter.export(p, ExportOptions()); "" } catch (e: ContraataqueExporter.ExportException) { e.message!! }
+        val p = Ejemplos.mapa3d(); assertTrue("aparición" in falla(p.copy(markers = p.markers.filter { it.type != MarkerType.PLAYER_SPAWN })))
+        // La etiqueta manda sobre el tipo de aparición.
+        assertTrue("aparición" in falla(p.copy(markers = p.markers.map { if (it.type == MarkerType.ENEMY_SPAWN) it.copy(tag = "GIGN") else it })))
+        val far = p.copy(objects = p.objects + p.objects[0].copy(id = "lejos", pos = Vec3(200f, 0f, 0f))); assertTrue("admite hasta" in falla(far)) }
 }

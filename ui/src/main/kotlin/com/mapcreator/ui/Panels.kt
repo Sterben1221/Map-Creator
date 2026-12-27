@@ -148,7 +148,7 @@ private fun sideName(s: Side) = when (s) { Side.NORTH -> "Norte"; Side.SOUTH -> 
     if (c.kind == CollisionKind.DAMAGE) NumField("Daño por segundo", c.value, step = 5f, onEnd = end) { v -> up { it.copy(value = v) } }; if (c.kind == CollisionKind.TRIGGER) { Gap(); TextBox("Evento que activa", c.event, onEnd = end) { v -> up { it.copy(event = v) } } }
     Gap(); Btn("Eliminar colisión", danger = true, icon = R.drawable.ic_trash) { e.delete() } }
 
-@Composable private fun GamePanel(e: EditorState) { val p = e.project; Label("Elegí un elemento y tocá el mapa para colocarlo.")
+@Composable private fun GamePanel(e: EditorState) { val p = e.project; Btn("Probar mapa", Modifier.fillMaxWidth(), primary = true) { e.startPlay() }; Gap(); Label("Elegí un elemento y tocá el mapa para colocarlo.")
     ButtonGrid(MarkerType.entries, 2) { t, m -> Btn(t.label, m) { e.showMarkers = true; e.arm(Piece.Mark(t)) } }
     Section("En el mapa (${p.markers.size})"); if (p.markers.none { it.type == MarkerType.PLAYER_SPAWN }) Label("Falta el punto de aparición del jugador.", Ui.accent)
     for (k in p.markers) Row(Modifier.fillMaxWidth().clip(Ui.shape).background(if (k.id in e.selection) Ui.raised else Color.Transparent).clickable { e.session.select(setOf(k.id)); e.panel = Panel.PROPS }.heightIn(min = 46.dp).padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically) { Box(Modifier.size(12.dp).background(Color(k.type.color))); OneLine(k.name, Modifier.weight(1f).padding(start = 8.dp)); Label(k.tag, size = 11) } }

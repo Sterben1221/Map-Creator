@@ -6,6 +6,7 @@ import android.opengl.GLSurfaceView
 import android.view.GestureDetector
 import android.view.MotionEvent
 import com.mapcreator.core.*
+import com.mapcreator.map.PlaySession
 import javax.microedition.khronos.egl.EGL10
 import javax.microedition.khronos.egl.EGLConfig
 import javax.microedition.khronos.egl.EGLDisplay
@@ -33,6 +34,8 @@ interface Scene3DHost {
     fun onGlError(msg: String)
     /** true si el rayo toca algo seleccionado: permite arrastrarlo directamente. */
     fun hitsSelection(ray: Ray): Boolean
+    /** Cada cuadro de «Probar mapa». stick = centro del control y posición del dedo en píxeles, o null si no se toca. */
+    fun onPlayFrame(stick: FloatArray?)
 }
 
 /**
@@ -71,11 +74,43 @@ class Scene3DView(ctx: Context, private val host: Scene3DHost) : GLSurfaceView(c
     private fun aspect() = if (height > 0) width.toFloat() / height else 1f
 
     fun refresh() {
-        val p = project ?: return; if (width == 0) return; val c = camera
+        if (width == 0) return; val c = camera
+        play?.let { s -> renderer.frame = Frame(s.project, emptySet(), c.viewProj(aspect()), c.eye(), c.right(), c.up(), c.target, c.dist, false, ViewPreset.PERSPECTIVE, Tool3D.SELECT, -1, null, false, false, false, false, null, retro); requestRender(); return }
+        val p = project ?: return
         renderer.frame = Frame(p, selection, c.viewProj(aspect()), c.eye(), c.right(), c.up(), c.target, c.dist, c.ortho, preset, tool, axis, pivot, showGrid, showCol, showMk, wire, faces, retro, guides)
         requestRender()
     }
     override fun onSizeChanged(w: Int, h: Int, ow: Int, oh: Int) { super.onSizeChanged(w, h, ow, oh); pendingFrame?.let { camera.frame(it, aspect()) }; pendingFrame = null; refresh() }
+
+    // ---------------- Probar mapa ----------------
+
+    private var play: PlaySession? = null; private var before: FloatArray? = null; private var beforeTarget = Vec3.ZERO; private var beforeOrtho = false
+    private var moveId = -1; private var lookId = -1; private var sx = 0f; private var sy = 0f; private var mx = 0f; private var my = 0f; private var jump = false; private var last = 0L
+    /** Radio del control de movimiento y lugar del botón de salto, en píxeles. */
+    val stickRadius get() = 52 * dp
+    fun jumpCenter() = floatArrayOf(width - 62 * dp, height - 78 * dp)
+    private val loop = object : Runnable { override fun run() { val s = play ?: return; val now = System.nanoTime(); val dt = if (last == 0L) 0f else (now - last) / 1e9f; last = now
+        s.step(dt, if (moveId < 0) 0f else ((mx - sx) / stickRadius).coerceIn(-1f, 1f), if (moveId < 0) 0f else ((sy - my) / stickRadius).coerceIn(-1f, 1f), jump); jump = false; follow(s); refresh()
+        host.onPlayFrame(if (moveId < 0) null else floatArrayOf(sx, sy, mx, my)); postOnAnimation(this) } }
+    private fun follow(s: PlaySession) { camera.ortho = false; camera.fov = 68f; camera.dist = .5f; camera.yaw = s.yaw + 180f; camera.pitch = -s.pitch; camera.target = s.eye + camera.forward() * .5f }
+    /** Empieza la prueba en primera persona, o la termina con null y deja la cámara como estaba. */
+    fun setPlay(s: PlaySession?) { if (s === play) return; removeCallbacks(loop); moveId = -1; lookId = -1; jump = false; last = 0L; mode = Mode.NONE; val c = camera
+        if (s != null && play == null) { before = floatArrayOf(c.yaw, c.pitch, c.dist, c.fov); beforeTarget = c.target; beforeOrtho = c.ortho }
+        play = s; if (s != null) { follow(s); postOnAnimation(loop) } else before?.let { c.yaw = it[0]; c.pitch = it[1]; c.dist = it[2]; c.fov = it[3]; c.target = beforeTarget; c.ortho = beforeOrtho; before = null }
+        refresh() }
+    override fun onAttachedToWindow() { super.onAttachedToWindow(); if (play != null) { last = 0L; removeCallbacks(loop); postOnAnimation(loop) } }
+    override fun onDetachedFromWindow() { removeCallbacks(loop); super.onDetachedFromWindow() }
+
+    /** Mitad izquierda: caminar. Derecha: mirar. Abajo a la derecha: saltar. Se pueden usar a la vez. */
+    private fun playTouch(e: MotionEvent, s: PlaySession) {
+        when (e.actionMasked) {
+            MotionEvent.ACTION_DOWN, MotionEvent.ACTION_POINTER_DOWN -> { val i = e.actionIndex; val x = e.getX(i); val y = e.getY(i); val j = jumpCenter(); parent?.requestDisallowInterceptTouchEvent(true)
+                if (hypot(x - j[0], y - j[1]) < 44 * dp) { jump = true; if (lookId < 0) { lookId = e.getPointerId(i); lx = x; ly = y } } else if (x < width * .45f && moveId < 0) { moveId = e.getPointerId(i); sx = x; sy = y; mx = x; my = y } else if (lookId < 0) { lookId = e.getPointerId(i); lx = x; ly = y } }
+            MotionEvent.ACTION_MOVE -> for (i in 0 until e.pointerCount) { val x = e.getX(i); val y = e.getY(i); when (e.getPointerId(i)) { moveId -> { mx = x; my = y } lookId -> { s.look((x - lx) / dp * .32f, (y - ly) / dp * .32f); lx = x; ly = y } } }
+            MotionEvent.ACTION_POINTER_UP -> { val id = e.getPointerId(e.actionIndex); if (id == moveId) moveId = -1; if (id == lookId) lookId = -1 }
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> { moveId = -1; lookId = -1 }
+        }
+    }
 
     fun ray(x: Float, y: Float) = camera.ray(x / width * 2 - 1, 1 - y / height * 2, aspect())
     /** Posición en pantalla de un punto del mundo, o null si está detrás de la cámara. */
@@ -133,6 +168,7 @@ class Scene3DView(ctx: Context, private val host: Scene3DHost) : GLSurfaceView(c
 
     @SuppressLint("ClickableViewAccessibility")
     override fun onTouchEvent(e: MotionEvent): Boolean {
+        play?.let { playTouch(e, it); return true }
         gestures.onTouchEvent(e)
         when (e.actionMasked) {
             MotionEvent.ACTION_DOWN -> { mode = Mode.PENDING; longPressed = false; x0 = e.x; y0 = e.y; lx = x0; ly = y0; parent?.requestDisallowInterceptTouchEvent(true) }

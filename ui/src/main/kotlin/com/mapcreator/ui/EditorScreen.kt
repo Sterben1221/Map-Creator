@@ -4,11 +4,13 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -18,6 +20,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
@@ -38,7 +41,7 @@ import java.util.zip.ZipOutputStream
 @Composable fun EditorScreen(e: EditorState) {
     var leaving by remember { mutableStateOf(false) }; var exporting by remember { mutableStateOf(false) }; var saveAs by remember { mutableStateOf(false) }; var importing by remember { mutableStateOf(false) }
     fun back() { if (e.dirty) leaving = true else App.closeEditor(false) }
-    BackHandler { if (e.piece != null) e.drop() else if (App.mapOnly) App.showMapOnly(false) else if (e.panel != null) e.panel = null else back() }
+    BackHandler { if (e.play != null) e.stopPlay() else if (e.piece != null) e.drop() else if (App.mapOnly) App.showMapOnly(false) else if (e.panel != null) e.panel = null else back() }
     val conf = LocalConfiguration.current; val land = conf.screenWidthDp > conf.screenHeightDp; val wide = conf.screenWidthDp >= 1000
     val full = App.mapOnly; val names = !App.compact
     // El visor conserva siempre su lugar en el árbol: así no se vuelve a crear al abrir paneles o pasar a pantalla completa.
@@ -71,7 +74,7 @@ import java.util.zip.ZipOutputStream
         ToolBtn(R.drawable.ic_undo, "Deshacer", enabled = e.canUndo, showLabel = false) { e.undo() }; ToolBtn(R.drawable.ic_redo, "Rehacer", enabled = e.canRedo, showLabel = false) { e.redo() }; ToolBtn(R.drawable.ic_save, "Guardar", showLabel = false) { App.save() }
         if (land) { ToolBtn(R.drawable.ic_import, "Importar", showLabel = false, onClick = import); ToolBtn(R.drawable.ic_export, "Exportar", showLabel = false, onClick = export) }
         Box { ToolBtn(R.drawable.ic_more, "Más acciones", showLabel = false) { more = true }
-            DropdownMenu(more, { more = false }) { DropdownMenuItem({ Text("Importar") }, { more = false; import() }); DropdownMenuItem({ Text("Exportar") }, { more = false; export() }); DropdownMenuItem({ Text("Guardar como") }, { more = false; saveAs() }); DropdownMenuItem({ Text("Plataforma: ${p.platform.short}") }, { more = false; plat = true }); DropdownMenuItem({ Text("Mi biblioteca") }, { more = false; App.screen = Screen.LIBRARY }); DropdownMenuItem({ Text(if (App.compact) "Botones grandes con nombre" else "Botones compactos") }, { more = false; App.chooseCompact(!App.compact) }); DropdownMenuItem({ Text("Ayuda") }, { more = false; App.screen = Screen.HELP }) }
+            DropdownMenu(more, { more = false }) { DropdownMenuItem({ Text("Probar mapa", color = Ui.accent) }, { more = false; e.startPlay() }); DropdownMenuItem({ Text("Importar") }, { more = false; import() }); DropdownMenuItem({ Text("Exportar") }, { more = false; export() }); DropdownMenuItem({ Text("Guardar como") }, { more = false; saveAs() }); DropdownMenuItem({ Text("Plataforma: ${p.platform.short}") }, { more = false; plat = true }); DropdownMenuItem({ Text("Mi biblioteca") }, { more = false; App.screen = Screen.LIBRARY }); DropdownMenuItem({ Text(if (App.compact) "Botones grandes con nombre" else "Botones compactos") }, { more = false; App.chooseCompact(!App.compact) }); DropdownMenuItem({ Text("Ayuda") }, { more = false; App.screen = Screen.HELP }) }
             DropdownMenu(plat, { plat = false }) { for (x in Platform.entries) DropdownMenuItem({ Text(x.label, color = if (x == p.platform) Ui.accent else Ui.text) }, { plat = false; e.edit("Cambiar plataforma") { q -> val d = SceneSettings.forPlatform(x); q.copy(platform = x, settings = q.settings.copy(snapVertices = d.snapVertices, affineTextures = d.affineTextures, lowRes = d.lowRes, dither = d.dither, triBudget = d.triBudget)) } }) } }
     }
 }
@@ -125,9 +128,10 @@ import java.util.zip.ZipOutputStream
 }
 
 @Composable private fun View3D(e: EditorState, box: BoxScope) = with(box) {
-    val p = e.project; val sel = e.selection; val piv = e.pivot(); val tool = e.tool; val ax = e.axis; val sm = if (e.snap) e.snapStep else 0f; val sr = if (e.snap) 15f else 0f; val g = e.grid; val c = e.collisionsVisible; val m = e.showMarkers; val w = e.wire; val rt = e.retro; val f = e.faces; val pc = e.piece; val gd = e.guides
+    val p = e.project; val sel = e.selection; val piv = e.pivot(); val tool = e.tool; val ax = e.axis; val sm = if (e.snap) e.snapStep else 0f; val sr = if (e.snap) 15f else 0f; val g = e.grid; val c = e.collisionsVisible; val m = e.showMarkers; val w = e.wire; val rt = e.retro; val f = e.faces; val pc = e.piece; val gd = e.guides; val pl = e.play
     var view by remember { mutableStateOf<Scene3DView?>(null) }; var views by remember { mutableStateOf(false) }; var preset by remember { mutableStateOf(ViewPreset.PERSPECTIVE) }
-    AndroidView({ ctx -> Scene3DView(ctx, e).also { v -> val old = App.view3d; if (old != null) { v.camera.target = old.camera.target; v.camera.yaw = old.camera.yaw; v.camera.pitch = old.camera.pitch; v.camera.dist = old.camera.dist } else v.frame(e.session.project.sceneBounds()); view = v; App.view3d = v } }, Modifier.fillMaxSize(), update = { it.update(p, sel, piv, tool, ax, sm, sr, g, c, m, w, rt, f, pc != null, gd) })
+    AndroidView({ ctx -> Scene3DView(ctx, e).also { v -> val old = App.view3d; if (old != null) { v.camera.target = old.camera.target; v.camera.yaw = old.camera.yaw; v.camera.pitch = old.camera.pitch; v.camera.dist = old.camera.dist } else v.frame(e.session.project.sceneBounds()); view = v; App.view3d = v } }, Modifier.fillMaxSize(), update = { it.update(p, sel, piv, tool, ax, sm, sr, g, c, m, w, rt, f, pc != null, gd); it.setPlay(pl) })
+    if (pl != null) PlayHud(e, box) else {
     Column(Modifier.align(Alignment.TopEnd).padding(4.dp).clip(Ui.shape).background(Ui.panel.copy(alpha = .7f))) {
         FullBtn()
         if (!App.mapOnly) {
@@ -150,7 +154,20 @@ import java.util.zip.ZipOutputStream
     e.menuAt?.let { (x, y) -> Box(Modifier.offset { IntOffset(x.toInt(), y.toInt()) }) { DropdownMenu(true, { e.menuAt = null }) { @Composable fun opt(t: String, danger: Boolean = false, f: () -> Unit) = DropdownMenuItem({ Text(t, color = if (danger) Ui.danger else Ui.text) }, { e.menuAt = null; f() })
         if (sel.isEmpty()) { opt("Seleccionar todo") { e.session.select(e.project.objects.filter { o -> !e.project.isLocked(o) && e.project.isVisible(o) }.map { o -> o.id }.toSet()) }; opt("Agregar pieza") { e.panel = Panel.BUILD } }
         else { opt("Propiedades") { e.panel = Panel.PROPS }; opt("Duplicar") { e.duplicate() }; opt("Apoyar sobre lo de abajo") { e.edit("Apoyar") { q -> SceneOps.drop(q, sel) } }; opt("Agrupar") { e.group() }; opt("Desagrupar") { e.ungroup() }; opt("Ocultar") { e.edit("Ocultar", emptySet()) { q -> ObjectOps.update(q, sel) { o -> o.copy(visible = false) } } }; opt("Bloquear") { e.edit("Bloquear", emptySet()) { q -> ObjectOps.update(q, sel) { o -> o.copy(locked = true) } } }; opt("Quitar selección") { e.session.select(emptySet()) }; opt("Eliminar", true) { e.delete() } } } } }
+    }
 }
+
+/** Vida, avisos y salida. Los círculos solo señalan dónde tocar: el visor lee los dedos directamente. */
+@Composable private fun PlayHud(e: EditorState, box: BoxScope) = with(box) { val d = LocalDensity.current.density; val stick = e.playStick; val line = Ui.text.copy(alpha = .45f)
+    @Composable fun ring(cx: Float, cy: Float, r: Float, fill: Color) = Box(Modifier.offset { IntOffset((cx - r).toInt(), (cy - r).toInt()) }.size((r * 2 / d).dp).clip(ROUND).background(fill).border(1.dp, line, ROUND))
+    if (stick != null) { val r = 52 * d; val dx = stick[2] - stick[0]; val dy = stick[3] - stick[1]; val l = kotlin.math.hypot(dx, dy); val k = if (l > r) r / l else 1f; ring(stick[0], stick[1], r, Color.Transparent); ring(stick[0] + dx * k, stick[1] + dy * k, 22 * d, line) }
+    else Column(Modifier.align(Alignment.BottomStart).padding(start = 22.dp, bottom = 38.dp).size(80.dp).clip(ROUND).border(1.dp, line, ROUND), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) { Text("Caminar", color = Ui.text, fontSize = 12.sp) }
+    Column(Modifier.align(Alignment.BottomEnd).padding(end = 28.dp, bottom = 44.dp).size(68.dp).clip(ROUND).border(1.dp, line, ROUND), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) { Text("Saltar", color = Ui.text, fontSize = 12.sp) }
+    Row(Modifier.align(Alignment.TopStart).padding(6.dp).clip(Ui.shape).background(Ui.panel.copy(alpha = .7f)).padding(horizontal = 10.dp, vertical = 6.dp)) { Text("Vida ${e.playHp}", color = if (e.playHp < 35) Ui.danger else Ui.text, fontSize = 14.sp) }
+    Column(Modifier.align(Alignment.TopEnd).padding(4.dp).clip(Ui.shape).background(Ui.panel.copy(alpha = .7f))) { ToolBtn(R.drawable.ic_close, "Terminar la prueba", showLabel = false) { e.stopPlay() }; ToolBtn(R.drawable.ic_undo, "Volver al inicio", showLabel = false) { e.play?.respawn("Volviste al inicio") } }
+    e.playMsg?.let { Text(it, Modifier.align(Alignment.TopCenter).padding(top = 48.dp, start = 60.dp, end = 60.dp).clip(Ui.shape).background(Ui.panel.copy(alpha = .85f)).padding(horizontal = 12.dp, vertical = 7.dp), color = Ui.text, fontSize = 13.sp) }
+}
+private val ROUND = RoundedCornerShape(100.dp)
 
 @Composable private fun FlyPad(m: Modifier, go: (Float, Float, Float) -> Unit) = Column(m.clip(Ui.shape).background(Ui.panel.copy(alpha = .85f)).padding(4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
     Row { Hold(R.drawable.ic_down, "Bajar") { go(0f, 0f, -1f) }; Hold(R.drawable.ic_up, "Avanzar") { go(1f, 0f, 0f) }; Hold(R.drawable.ic_up, "Subir") { go(0f, 0f, 1f) } }
@@ -203,5 +220,5 @@ private fun importFiles(e: EditorState, uris: List<android.net.Uri>, gen: Gen, f
         Label("Imágenes"); Chips(ImageFormat.entries, fmtImg, { it.name }) { fmtImg = it }; Toggle("Incluir objetos ocultos", hidden) { hidden = it }; if (e.selectedObjectIds.isNotEmpty()) Toggle("Solo la selección", only) { only = it }
         for (x in ExporterRegistry.forPlatform(p.platform)) { Column(Modifier.fillMaxWidth().padding(vertical = 5.dp).clip(Ui.shape).background(Ui.raised).padding(10.dp)) { Text(x.title, color = Ui.text, fontSize = 15.sp); Label(x.description); if (x.id == "ps1") NumField("Unidades por metro", ps1u, step = 16f, dec = 0) { ps1u = it }; if (x.id == "ps2") NumField("Unidades por metro", ps2u) { ps2u = it }
             Gap(4); Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) { Btn("Exportar", primary = true) { go(x) }; if (x is ConsoleExporter) Btn("Revisar") { App.report = "Revisión para ${x.gen.name}" to Validator.check(p, x.gen).map { i -> (when (i.severity) { Severity.ERROR -> "Error: "; Severity.WARNING -> "Aviso: "; else -> "" }) + i.text } } } } }
-        Label("Estos archivos son para tu propio motor o para editores 3D. No son mapas listos para juegos existentes: cada juego usa su propio formato.") } })
+        Label("CONTRAATAQUE es el único que genera un mapa listo para un juego: el tuyo. El resto es para tu propio motor o para editores 3D, porque cada juego usa su propio formato.") } })
 }

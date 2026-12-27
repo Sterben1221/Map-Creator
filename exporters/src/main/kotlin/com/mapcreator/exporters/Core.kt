@@ -23,7 +23,7 @@ interface MapExporter {
 }
 
 object ExporterRegistry {
-    private val list = arrayListOf<MapExporter>(ObjExporter, GltfExporter(false), GltfExporter(true), SceneJsonExporter, Map2DExporter, Ps1Exporter, Ps2Exporter)
+    private val list = arrayListOf<MapExporter>(ObjExporter, GltfExporter(false), GltfExporter(true), SceneJsonExporter, Map2DExporter, Ps1Exporter, Ps2Exporter, ContraataqueExporter)
     fun register(e: MapExporter) { list.removeAll { it.id == e.id }; list.add(e) }
     fun all(): List<MapExporter> = list.toList()
     fun forPlatform(p: Platform) = list.filter { p in it.targets }

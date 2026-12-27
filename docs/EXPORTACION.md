@@ -1,6 +1,6 @@
 # Exportación
 
-**No existe un formato universal de mapa de PS1 o PS2.** Cada juego define el suyo. Ningún archivo exportado acá es un mapa listo para un juego existente. Para usarlos, tu motor tiene que leer `mapa.h` o `nivel.json`, o hay que escribir un exportador específico (ver MOTOR_PROPIO.md).
+**No existe un formato universal de mapa de PS1 o PS2.** Cada juego define el suyo. Salvo la exportación a CONTRAATAQUE, ningún archivo de acá es un mapa listo para un juego existente. Para usarlos, tu motor tiene que leer `mapa.h` o `nivel.json`, o hay que escribir un exportador específico (ver MOTOR_PROPIO.md).
 
 | Exportador | Resultado |
 |---|---|
@@ -44,3 +44,20 @@ JSON con `format: "mcscene"`. Coordenadas en metros, Y arriba, sistema diestro, 
 - Los archivos no incluyen código de dibujo ni paquetes DMA/VIF: eso depende del motor.
 
 `informe.txt` resume límites superados, texturas ajustadas y avisos. Los límites de textura (256×256 en PS1, 1024×1024 en PS2) y de memoria de video (1 MB y 4 MB) son del hardware. El presupuesto de triángulos es una guía que se cambia en Escena.
+
+## CONTRAATAQUE
+
+Genera `map.c` y `map.h` para reemplazar los del repositorio `contraataque`. Conservan todas las funciones que usa `game.c`, así que no hay que tocar el resto del juego.
+
+1. Colocá una «Aparición del jugador» (equipo GIGN) y una «Aparición de enemigo» (equipo GUERRILLA). Podés cambiar el equipo escribiendo GIGN o GUERRILLA en la etiqueta.
+2. Exportar, CONTRAATAQUE. Se guarda un ZIP con los dos archivos y un LEEME.
+3. Guardá una copia de los originales y subí los nuevos a la raíz del repositorio del juego.
+
+- **Tamaño:** hasta 88×88 m y 3000 volúmenes sólidos.
+- **Texturas:** hasta 15, a 64×64. Las que menos superficie cubren pasan a color liso.
+- **Triángulos:** el dibujo se divide para que las texturas no se deformen tanto. Con más de 5000 avisa que puede ir lento.
+- **Pasillos y puertas:** al menos 1 m de ancho. Las puertas salen abiertas.
+- **Altura:** todos aparecen en el suelo principal o sobre un terreno. Los bots no saltan, pero suben escalones de hasta 42 cm y rampas.
+- **Modelos importados de una pieza:** los choques se aproximan con cajas de 25 cm, y un suelo casi pegado debajo de otro puede asomar. Se evita borrando el suelo de abajo antes de importar.
+- **No se exportan** objetos para recoger, zonas de daño, luces ni puntos de control: el juego no los usa.
+- `map.h` define `map_draw_radar` como macro que ajusta la variable `rs` de `game.c`. Si cambiás esa parte del juego, pasale siempre una variable `float`.

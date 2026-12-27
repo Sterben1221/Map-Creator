@@ -27,6 +27,10 @@ object CollisionOps {
             val a = MeshAsset(newId("me"), "Colisión ${o.name}", simple, o.gen)
             return p.copy(meshes = p.meshes + a, collisions = p.collisions + Collision(newId("co"), nm, shape, kind, o.pos, Vec3.ONE, 0f, a.id, id))
         }
+        // Una pared con puerta o ventana se cubre con varias cajas, para no tapar la abertura.
+        if (shape == CollisionShape.BOX && kind == CollisionKind.BLOCKED) { val parts = Solids.of(p, o).let { if (it.second) emptyList() else it.first }; val b = m.bounds.size * o.scale
+            val full = kotlin.math.abs(b.x * b.y * b.z); val used = parts.sumOf { 8.0 * it.hx * it.hz * (it.top - it.bottom) / 2 }
+            if (o.role == Role.WALL && parts.size in 2..12 && used < full * .97f) return p.copy(collisions = p.collisions + parts.mapIndexed { i, s -> Collision(newId("co"), "$nm ${i + 1}", shape, kind, Vec3(s.cx, (s.top + s.bottom) / 2, s.cz), Vec3(s.hx * 2, s.top - s.bottom, s.hz * 2), s.yaw, null, id) }) }
         val yawOnly = o.rot.x == 0f && o.rot.z == 0f && shape == CollisionShape.BOX
         val b: Aabb; val pos: Vec3; val size: Vec3
         if (yawOnly) { b = m.bounds; size = Vec3(b.size.x * Math.abs(o.scale.x), b.size.y * Math.abs(o.scale.y), b.size.z * Math.abs(o.scale.z)); pos = Mat4.point(o.matrix, b.center) }

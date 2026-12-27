@@ -94,6 +94,14 @@ Tipos: transitable, bloqueada, daño, agua y activación. Se crean sueltas (caja
 
 Aparición de jugador, enemigos y objetos, puntos de control, objetivos, puertas, escaleras, zonas de interacción, combate y seguras, rutas y luces. La etiqueta y el valor se exportan tal cual para que los lea tu motor.
 
+### Probar mapa
+
+Está en el menú de tres puntos y en el panel Juego. Recorrés el mapa en primera persona desde la aparición del jugador.
+
+- Pulgar izquierdo: caminar. Pulgar derecho: mirar. Círculo de la derecha: saltar.
+- La flecha vuelve al inicio. La cruz o Atrás terminan la prueba y la cámara queda como estaba.
+- Se prueban paredes, escaleras, rampas, agua, daño, objetos, zonas y puntos de control. Las puertas aparecen abiertas y no hay enemigos.
+
 ## De PS1 a PS2
 
 1. Menú > **Importar**, marcá «PS1» y elegí juntos el modelo (OBJ, GLB o TMD) y sus texturas (PNG o TIM).

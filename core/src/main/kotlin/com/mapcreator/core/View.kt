@@ -18,7 +18,7 @@ class Camera {
     var pitch = 30f
     var dist = 18f
     var ortho = false
-    val fov = 55f
+    var fov = 55f
 
     fun forward(): Vec3 {
         val y = Math.toRadians(yaw.toDouble()); val p = Math.toRadians(pitch.toDouble())
