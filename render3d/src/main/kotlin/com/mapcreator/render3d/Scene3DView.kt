@@ -19,6 +19,13 @@ interface Scene3DHost {
     fun onTap(ray: Ray, view: Scene3DView)
     fun onLongPress(ray: Ray, x: Float, y: Float)
     fun onDragMove(delta: Vec3)
+    /** Corrige el desplazamiento total del gesto (imanes). raw = sin ajustar; stepped = ajustado a pasos. */
+    fun adjustMove(raw: Vec3, stepped: Vec3, axis: Int): Vec3
+    /** Colocación de piezas: empieza al tocar o arrastrar con una pieza elegida. */
+    fun onPlaceStart(ray: Ray)
+    fun onPlaceDrag(ray: Ray)
+    fun onPlaceEnd()
+    fun onPlaceCancel()
     fun onDragRotate(axis: Int, degrees: Float)
     fun onDragScale(factor: Vec3)
     fun onSculpt(ray: Ray)
@@ -41,6 +48,7 @@ class Scene3DView(ctx: Context, private val host: Scene3DHost) : GLSurfaceView(c
     var tool = Tool3D.SELECT; private set
     var axis = -1; private set
     private var showGrid = true; private var showCol = true; private var showMk = true; private var wire = false; private var retro = true; private var faces: Pair<String, Set<Int>>? = null
+    private var placing = false; private var guides: List<Pair<Vec3, Vec3>> = emptyList()
     private var snap = 0f; private var snapDeg = 0f
     private val renderer = SceneRenderer({ post { requestRender() } }, { m -> post { host.onGlError(m) } })
     private val dp = resources.displayMetrics.density
@@ -50,7 +58,8 @@ class Scene3DView(ctx: Context, private val host: Scene3DHost) : GLSurfaceView(c
         setRenderer(renderer); renderMode = RENDERMODE_WHEN_DIRTY
     }
 
-    fun update(p: Project, sel: Set<String>, piv: Vec3?, t: Tool3D, ax: Int, snapMove: Float, snapRot: Float, grid: Boolean, collisions: Boolean, markers: Boolean, wireframe: Boolean, retroFx: Boolean, selFaces: Pair<String, Set<Int>>?) {
+    fun update(p: Project, sel: Set<String>, piv: Vec3?, t: Tool3D, ax: Int, snapMove: Float, snapRot: Float, grid: Boolean, collisions: Boolean, markers: Boolean, wireframe: Boolean, retroFx: Boolean, selFaces: Pair<String, Set<Int>>?, placePiece: Boolean, magnetGuides: List<Pair<Vec3, Vec3>>) {
+        placing = placePiece; guides = magnetGuides
         project = p; selection = sel; pivot = piv; tool = t; axis = ax; snap = snapMove; snapDeg = snapRot; showGrid = grid; showCol = collisions; showMk = markers; wire = wireframe; retro = retroFx; faces = selFaces; refresh()
     }
 
@@ -63,7 +72,7 @@ class Scene3DView(ctx: Context, private val host: Scene3DHost) : GLSurfaceView(c
 
     fun refresh() {
         val p = project ?: return; if (width == 0) return; val c = camera
-        renderer.frame = Frame(p, selection, c.viewProj(aspect()), c.eye(), c.right(), c.up(), c.target, c.dist, c.ortho, preset, tool, axis, pivot, showGrid, showCol, showMk, wire, faces, retro)
+        renderer.frame = Frame(p, selection, c.viewProj(aspect()), c.eye(), c.right(), c.up(), c.target, c.dist, c.ortho, preset, tool, axis, pivot, showGrid, showCol, showMk, wire, faces, retro, guides)
         requestRender()
     }
     override fun onSizeChanged(w: Int, h: Int, ow: Int, oh: Int) { super.onSizeChanged(w, h, ow, oh); pendingFrame?.let { camera.frame(it, aspect()) }; pendingFrame = null; refresh() }
@@ -72,11 +81,11 @@ class Scene3DView(ctx: Context, private val host: Scene3DHost) : GLSurfaceView(c
     /** Posición en pantalla de un punto del mundo, o null si está detrás de la cámara. */
     fun project(p: Vec3): FloatArray? { val vp = camera.viewProj(aspect()); val w = Mat4.w(vp, p); if (w <= 0.001f) return null; val c = Mat4.point(vp, p); return floatArrayOf((c.x / w * .5f + .5f) * width, (.5f - c.y / w * .5f) * height) }
 
-    private enum class Mode { NONE, PENDING, ORBIT, MOVE, ROTATE, SCALE, SCULPT, TWO }
+    private enum class Mode { NONE, PENDING, ORBIT, MOVE, ROTATE, SCALE, SCULPT, PLACE, TWO }
     private var mode = Mode.NONE; private var x0 = 0f; private var y0 = 0f; private var lx = 0f; private var ly = 0f; private var dragAxis = -1; private var applied = Vec3.ZERO; private var start: Vec3? = null; private var planeN = Vec3(0f, 1f, 0f); private var angle = 0f; private var scaleDone = Vec3.ONE; private var origin = Vec3.ZERO
     private var td = 0f; private var ta = 0f; private var longPressed = false
     private val gestures = GestureDetector(ctx, object : GestureDetector.SimpleOnGestureListener() {
-        override fun onLongPress(e: MotionEvent) { if (mode == Mode.PENDING && tool != Tool3D.SCULPT) { longPressed = true; host.onLongPress(ray(e.x, e.y), e.x, e.y) } }
+        override fun onLongPress(e: MotionEvent) { if (mode == Mode.PENDING && tool != Tool3D.SCULPT && !placing) { longPressed = true; host.onLongPress(ray(e.x, e.y), e.x, e.y) } }
     })
 
     private fun seg(px: Float, py: Float, a: FloatArray, b: FloatArray): Float { val dx = b[0] - a[0]; val dy = b[1] - a[1]; val l = dx * dx + dy * dy; val t = if (l < 1e-3f) 0f else (((px - a[0]) * dx + (py - a[1]) * dy) / l).coerceIn(0f, 1f); return hypot(px - a[0] - dx * t, py - a[1] - dy * t) }
@@ -92,6 +101,7 @@ class Scene3DView(ctx: Context, private val host: Scene3DHost) : GLSurfaceView(c
     private fun axisPoint(r: Ray, o: Vec3, a: Int): Vec3? { val u = Vec3.ZERO.with(a, 1f); val w = o - r.o; val b = u.dot(r.d); val den = 1 - b * b; if (den < 1e-4f) return null; val t = (b * w.dot(r.d) - w.dot(u)) / den; return o + u * t }
 
     private fun beginDrag(x: Float, y: Float): Mode {
+        if (placing) { host.onPlaceStart(ray(x, y)); return Mode.PLACE }
         if (tool == Tool3D.SCULPT) return if (host.hitsSelection(ray(x, y))) Mode.SCULPT else Mode.ORBIT
         val o = pivot; if (o == null || tool == Tool3D.SELECT || tool == Tool3D.FACE) return Mode.ORBIT
         val g = gizmoAxis(x, y); val c = project(o); val onCenter = c != null && hypot(c[0] - x, c[1] - y) < 26 * dp
@@ -108,7 +118,7 @@ class Scene3DView(ctx: Context, private val host: Scene3DHost) : GLSurfaceView(c
     private fun drag(x: Float, y: Float) {
         when (mode) {
             Mode.ORBIT -> { val dx = (x - lx) / dp; val dy = (y - ly) / dp; if (camera.ortho) camera.pan((x - lx) / height, (y - ly) / height) else camera.orbit(dx * .35f, dy * .35f); refresh() }
-            Mode.MOVE -> { val s = start; val n = movePoint(x, y); if (s != null && n != null) { var t = n - s; if (t.length() > 2000f) return; t = Vec3(q(t.x, snap), q(t.y, snap), q(t.z, snap)); val d = t - applied; if (d != Vec3.ZERO) { applied = t; host.onDragMove(d) } } }
+            Mode.MOVE -> { val s = start; val n = movePoint(x, y); if (s != null && n != null) { var t = n - s; if (t.length() > 2000f) return; t = host.adjustMove(t, Vec3(q(t.x, snap), q(t.y, snap), q(t.z, snap)), dragAxis); val d = t - applied; if (d != Vec3.ZERO) { applied = t; host.onDragMove(d) } } }
             Mode.ROTATE -> { val a = if (dragAxis < 0) 1 else dragAxis; val c = project(origin); val raw: Float
                 // Si el eje mira a la cámara, el objeto sigue al dedo alrededor del centro; si no, se usa el desplazamiento horizontal.
                 val facing = Vec3.ZERO.with(a, 1f).dot(camera.forward())
@@ -116,6 +126,7 @@ class Scene3DView(ctx: Context, private val host: Scene3DHost) : GLSurfaceView(c
                 val t = q(raw, snapDeg); var d = t - angle; if (d > 180) d -= 360; if (d < -180) d += 360; if (d != 0f) { angle = t; host.onDragRotate(a, d) } }
             Mode.SCALE -> { val k = q(exp(((x - x0) - (y - y0)) / dp / 160f), if (snap > 0) .1f else 0f).coerceIn(.05f, 50f); val t = if (dragAxis < 0) Vec3(k, k, k) else Vec3.ONE.with(dragAxis, k); val f = Vec3(t.x / scaleDone.x, t.y / scaleDone.y, t.z / scaleDone.z); if (f != Vec3.ONE) { scaleDone = t; host.onDragScale(f) } }
             Mode.SCULPT -> host.onSculpt(ray(x, y))
+            Mode.PLACE -> host.onPlaceDrag(ray(x, y))
             else -> {}
         }
     }
@@ -125,14 +136,14 @@ class Scene3DView(ctx: Context, private val host: Scene3DHost) : GLSurfaceView(c
         gestures.onTouchEvent(e)
         when (e.actionMasked) {
             MotionEvent.ACTION_DOWN -> { mode = Mode.PENDING; longPressed = false; x0 = e.x; y0 = e.y; lx = x0; ly = y0; parent?.requestDisallowInterceptTouchEvent(true) }
-            MotionEvent.ACTION_POINTER_DOWN -> { if (mode in EDIT) host.onDragEnd(); mode = Mode.TWO; two(e, true) }
+            MotionEvent.ACTION_POINTER_DOWN -> { if (mode == Mode.PLACE) host.onPlaceCancel() else if (mode in EDIT) host.onDragEnd(); mode = Mode.TWO; two(e, true) }
             MotionEvent.ACTION_MOVE -> {
                 if (mode == Mode.TWO && e.pointerCount >= 2) two(e, false)
                 else if (!longPressed) { if (mode == Mode.PENDING && hypot(e.x - x0, e.y - y0) > 9 * dp) { mode = beginDrag(x0, y0); lx = e.x; ly = e.y }; if (mode != Mode.PENDING && mode != Mode.NONE && mode != Mode.TWO) { drag(e.x, e.y); lx = e.x; ly = e.y } }
             }
             MotionEvent.ACTION_POINTER_UP -> { mode = Mode.TWO; if (e.pointerCount <= 2) mode = Mode.NONE }
-            MotionEvent.ACTION_UP -> { if (mode == Mode.PENDING && !longPressed) { performClick(); host.onTap(ray(e.x, e.y), this) } else if (mode in EDIT) host.onDragEnd(); mode = Mode.NONE }
-            MotionEvent.ACTION_CANCEL -> { if (mode in EDIT) host.onDragEnd(); mode = Mode.NONE }
+            MotionEvent.ACTION_UP -> { if (mode == Mode.PENDING && !longPressed) { performClick(); if (placing) { host.onPlaceStart(ray(e.x, e.y)); host.onPlaceEnd() } else host.onTap(ray(e.x, e.y), this) } else if (mode == Mode.PLACE) host.onPlaceEnd() else if (mode in EDIT) host.onDragEnd(); mode = Mode.NONE }
+            MotionEvent.ACTION_CANCEL -> { if (mode == Mode.PLACE) host.onPlaceCancel() else if (mode in EDIT) host.onDragEnd(); mode = Mode.NONE }
         }
         return true
     }

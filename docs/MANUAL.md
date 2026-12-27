@@ -46,7 +46,22 @@ Elegí **Mover**, **Rotar** o **Escalar**. Arrastrá el objeto o uno de sus ejes
 - **Habitaciones**: crea suelo, paredes y techo editables. En Propiedades se abren puertas por lado. Con dos habitaciones elegidas, **Conectar** abre las puertas y agrega un pasillo recto o en L. Tienen que estar a la misma altura y no superponerse.
 - **Categorías**: cajas, barriles, árboles, rocas, puertas, ventanas, paredes, escaleras, vehículos, contenedores, muebles y militar.
 
-Lo nuevo aparece donde mira la cámara. **Apoyar sobre lo de abajo**, en el menú del objeto, lo baja hasta el suelo.
+### Colocar tocando
+
+1. Elegí una pieza. Aparece una barra chica con su nombre.
+2. Tocá el lugar. Cada toque coloca otra.
+3. Arrastrá para dar tamaño: el largo en paredes, caminos, escaleras y rampas; el rectángulo en suelos, techos, plataformas, edificios, terrenos, habitaciones, zonas y colisiones. Los objetos de la biblioteca siguen al dedo.
+4. El tilde o Atrás terminan. La barra también permite girar la próxima pieza 90° y colocarla en el centro de la vista.
+
+Mientras colocás, la cámara se maneja con dos dedos. Apoyar el segundo dedo a mitad de un arrastre cancela esa pieza.
+
+### Imán
+
+Al colocar o mover, las piezas se pegan o alinean con los bordes cercanos y una línea celeste muestra dónde. Las paredes cierran las esquinas sin huecos. Los techos se apoyan sobre las paredes. Se apaga en Propiedades > Ajuste al mover. Las piezas giradas en diagonal no se pegan.
+
+Las puertas encajan en una abertura cercana y toman su medida. En la pared de una habitación abren su propio hueco. En una pared suelta quedan apoyadas, sin perforarla: para eso usá «Pared con abertura». Las ventanas nunca perforan la pared.
+
+**Apoyar sobre lo de abajo**, en el menú del objeto, lo baja hasta el suelo.
 
 ## Editar geometría
 
@@ -70,6 +85,8 @@ Pintar, borrar, rectángulo, rellenar y tomar tile trabajan sobre la capa activa
 En **Mapa**: tamaño, medida de celda, imagen de fondo, creación de tiles a partir de una imagen y **Generar mapa 3D**.
 
 ## Colisiones
+
+Se ven solo con el panel Colisión abierto, al colocar una o al tener una elegida. Para verlas siempre: botón de la cámara > «Colisiones: ver siempre».
 
 Tipos: transitable, bloqueada, daño, agua y activación. Se crean sueltas (caja o cilindro) o a partir de los objetos elegidos (caja, cilindro o geometría simplificada). **Crear superficie transitable** toma las caras cuya pendiente se puede caminar. Las colisiones de un objeto se mueven con él. Las de geometría simplificada solo acompañan el giro en el eje Y: después de inclinar un objeto, volvé a crearlas.
 

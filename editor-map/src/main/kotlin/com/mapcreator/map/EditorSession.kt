@@ -39,6 +39,8 @@ class EditorSession(initial: Project, private val maxSteps: Int = 80) {
         if (next !== project) { project = next; revision++; select(selection) }
     }
     fun endGesture() { val g = gesture ?: return; gesture = null; if (g.project !== project) { push(g); onChange?.invoke() } }
+    /** Abandona el gesto en curso y vuelve a como estaba todo al empezarlo. */
+    fun cancelGesture() { val g = gesture ?: return; gesture = null; project = g.project; revision++; select(g.selection) }
     val inGesture get() = gesture != null
 
     fun select(ids: Set<String>) {

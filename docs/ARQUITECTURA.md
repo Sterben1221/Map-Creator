@@ -30,7 +30,7 @@
 
 Comprobado al desarrollar:
 
-- 26 pruebas automáticas de formato, geometría, edición, importación, conversión y exportación.
+- 32 pruebas automáticas de formato, geometría, edición, colocación, imanes, importación, conversión y exportación.
 - Los glTF y GLB de los ejemplos pasan el validador oficial de Khronos sin errores.
 - `mapa.h` de PS1 y PS2 compila con GCC para PC. **No se probó en una consola, un emulador ni con ps2sdk.**
 - El lector TIM abre archivos reales de PSn00bSDK. El lector TMD se probó solo con un modelo generado para la prueba.
@@ -40,6 +40,7 @@ No comprobado: el funcionamiento en teléfonos concretos, el consumo de batería
 
 ## Límites conocidos
 
+- Los imanes trabajan con piezas en ángulo recto; las giradas en diagonal no se pegan.
 - Mapas 2D de hasta 256×256 celdas. Texturas de hasta 1024 px al importar.
 - Modelos importados de hasta 400 000 triángulos entre todos los archivos elegidos.
 - glTF con compresión Draco o meshopt, esqueletos y animaciones no se importan.

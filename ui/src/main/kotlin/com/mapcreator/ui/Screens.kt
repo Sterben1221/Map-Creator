@@ -26,6 +26,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.mapcreator.core.*
 import com.mapcreator.objects.ObjectOps
+import com.mapcreator.map.Piece
 import com.mapcreator.projects.*
 import java.io.File
 import java.text.DateFormat
@@ -96,7 +97,7 @@ fun fileName(s: String) = s.replace(Regex("[^\\p{L}\\p{N} ._-]"), "").trim().ifE
                 if (App.editor != null) ToolBtn(R.drawable.ic_add, "Agregar") { App.editor?.let { e -> insertLibrary(e, i.id); App.screen = Screen.EDITOR } }; ToolBtn(R.drawable.ic_trash, "Eliminar") { remove = i } } } } }
     remove?.let { i -> ConfirmDialog("Eliminar «${i.name}»", "Se quita de tu biblioteca. Los proyectos que ya lo usan no cambian.", "Eliminar", { remove = null }) { App.run("Eliminando", { App.library.delete(i.id) }) { App.refresh() } } }
 }
-fun insertLibrary(e: EditorState, id: String) { val at = e.insertAt(); App.run("Agregando recurso", { App.library.load(id) }) { s -> e.insert("Agregar de biblioteca") { p -> ObjectOps.merge(p, s, at, e.layer) } } }
+fun insertLibrary(e: EditorState, id: String) { App.run("Agregando recurso", { App.library.load(id) }) { s -> e.arm(Piece.Library(s)) } }
 
 @Composable fun SettingsScreen() {
     BackHandler { App.screen = Screen.HOME }
@@ -112,7 +113,7 @@ fun insertLibrary(e: EditorState, id: String) { val at = e.insertAt(); App.run("
 private val HELP = listOf(
     "Moverse en 3D" to listOf("Un dedo sobre el vacío gira la cámara; en vistas superior, frontal y lateral la desplaza.", "Dos dedos acercan, alejan, desplazan y giran la vista.", "El botón de la cámara tiene las mismas acciones sin gestos. «Vuelo» muestra flechas para recorrer el escenario."),
     "Más lugar para el mapa" to listOf("El botón de las cuatro esquinas deja solo el mapa. Tocalo otra vez, o usá Atrás, para volver.", "El primer botón de abajo abre los paneles. Arrastrá el borde de arriba de un panel para agrandarlo, achicarlo o cerrarlo.", "En Ajustes podés volver a los botones grandes con nombre."),
-    "Construir" to listOf("Abrí Construir y tocá una pieza: aparece donde mira la cámara.", "Con Mover, Rotar o Escalar activo, arrastrá el objeto o uno de sus ejes de color. Los botones − y + hacen pasos exactos.", "Mantené apretado un objeto para ver el menú con duplicar, apoyar, agrupar y eliminar.", "Para unir habitaciones, activá «Varios», elegí dos y tocá Conectar."),
+    "Construir" to listOf("Abrí Construir, elegí una pieza y tocá el lugar del mapa. Arrastrando le das el tamaño a paredes, suelos, caminos, escaleras y habitaciones. Con el tilde terminás.", "Mientras colocás, la cámara se maneja con dos dedos.", "El imán pega las piezas por los bordes y muestra una línea celeste. Las puertas encajan en las aberturas, y en la pared de una habitación abren su propio hueco.", "Con Mover, Rotar o Escalar activo, arrastrá el objeto o uno de sus ejes de color. Los botones − y + hacen pasos exactos.", "Mantené apretado un objeto para ver el menú con duplicar, apoyar, agrupar y eliminar.", "Para unir habitaciones, activá «Varios», elegí dos y tocá Conectar."),
     "Geometría propia" to listOf("Vértices: tocá un punto y arrastralo. Con radio mayor que cero arrastra también lo cercano.", "Caras: tocá caras para extruirlas, borrarlas o darles otro material.", "Esculpir: arrastrá el dedo sobre un terreno para levantarlo o hundirlo."),
     "Mapa 2D" to listOf("Elegí 2D arriba. Pintá con un dedo y movete con dos.", "Seleccionar marca una zona para copiar, cortar, duplicar o pegar.", "En Mapa podés convertir la cuadrícula en geometría y colisiones 3D."),
     "Recursos de PS1" to listOf("Importar acepta OBJ, MTL, glTF, GLB, TIM y TMD. Elegí juntos el modelo y sus texturas, o un ZIP.", "Marcá «PS1» como origen al importar. En «PS1 a PS2» se convierten las texturas, la geometría y los materiales.", "Los mapas de juegos comerciales usan formatos propios de cada juego: primero hay que extraerlos a OBJ o GLB."),

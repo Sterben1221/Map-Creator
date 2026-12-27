@@ -20,7 +20,7 @@ enum class Tool3D(val label: String) { SELECT("Seleccionar"), MOVE("Mover"), ROT
 /** Todo lo necesario para dibujar un cuadro. Inmutable: se arma en el hilo de interfaz y se lee en el de OpenGL. */
 class Frame(
     val project: Project, val selection: Set<String>, val viewProj: FloatArray, val eye: Vec3, val right: Vec3, val up: Vec3, val target: Vec3, val dist: Float, val ortho: Boolean, val preset: ViewPreset,
-    val tool: Tool3D, val axis: Int, val pivot: Vec3?, val showGrid: Boolean, val showCollisions: Boolean, val showMarkers: Boolean, val wireframe: Boolean, val faces: Pair<String, Set<Int>>?, val retro: Boolean)
+    val tool: Tool3D, val axis: Int, val pivot: Vec3?, val showGrid: Boolean, val showCollisions: Boolean, val showMarkers: Boolean, val wireframe: Boolean, val faces: Pair<String, Set<Int>>?, val retro: Boolean, /** Líneas donde actuó el imán. */ val guides: List<Pair<Vec3, Vec3>> = emptyList())
 
 class SceneRenderer(private val onNeedFrame: () -> Unit, private val onError: (String) -> Unit) : GLSurfaceView.Renderer {
     @Volatile var frame: Frame? = null
@@ -229,6 +229,7 @@ class SceneRenderer(private val onNeedFrame: () -> Unit, private val onError: (S
         glDisable(GL_DEPTH_TEST)
         for (o in p.objects) if (o.id in sel && p.isVisible(o)) { val b = p.meshOf(o)?.bounds ?: continue; box(o.matrix, b.min, b.max, SEL, 0f, .9f); if (f.tool == Tool3D.VERTEX) { val m = p.meshOf(o)!!; if (m.vertexCount <= 3000) { val seen = HashSet<Vec3>(); for (i in 0 until m.vertexCount) { val q = m.p(i); if (seen.add(q)) dot(f, Mat4.point(o.matrix, q), 0xFFE8ECF2.toInt(), 4f) } } } }
         flush(lines, GL_LINES, vp); flush(fills, GL_TRIANGLES, vp)
+        for ((a, b) in f.guides) { thick(f, a, b, 0xFF36E0FF.toInt(), 3f); dot(f, a, 0xFF36E0FF.toInt(), 5f); dot(f, b, 0xFF36E0FF.toInt(), 5f) }
         gizmo(f); flush(fills, GL_TRIANGLES, vp)
         glEnable(GL_DEPTH_TEST); glDepthMask(true); glDisable(GL_BLEND)
     }

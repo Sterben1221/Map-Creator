@@ -45,9 +45,9 @@ import com.mapcreator.textures.*
     val g = when (e.project.platform) { Platform.PS1 -> Gen.PS1; Platform.PS2 -> Gen.PS2; else -> gen }
     Chips(listOf("Piezas", "Habitaciones") + Prefabs.categories, cat, { it }) { cat = it }; Gap(4)
     when (cat) {
-        "Piezas" -> { ButtonGrid(PrimKind.entries, if (App.compact) 4 else 3) { k, m -> Btn(k.label, m) { val at = e.insertAt().let { a -> if (k == PrimKind.CEILING) a.copy(y = 3f) else if (k == PrimKind.FLOOR) a.copy(y = -.1f) else a }; e.insert("Crear ${k.label.lowercase()}") { ObjectOps.addPrimitive(it, k, at, e.layer, g, space) } } }; Gap(); Label("Marcar las piezas nuevas como"); Chips(Space.entries, space, { it.label }) { space = it } }
+        "Piezas" -> { ButtonGrid(PrimKind.entries, if (App.compact) 4 else 3) { k, m -> Btn(k.label, m) { e.arm(Piece.Prim(k, g, space)) } }; Gap(); Label("Marcar las piezas nuevas como"); Chips(Space.entries, space, { it.label }) { space = it } }
         "Habitaciones" -> RoomsBlock(e)
-        else -> { val list = Prefabs.all.filter { it.category == cat }; ButtonGrid(list, if (App.compact) 4 else 2) { f, m -> PrefabCard(f, g, m) { e.insert("Agregar ${f.name.lowercase()}") { ObjectOps.addPrefab(it, f, e.insertAt(), e.layer, g) } } } }
+        else -> { val list = Prefabs.all.filter { it.category == cat }; ButtonGrid(list, if (App.compact) 4 else 2) { f, m -> PrefabCard(f, g, m) { e.arm(Piece.Object(f, g)) } } }
     }
 }
 
@@ -59,7 +59,7 @@ private val thumbs = HashMap<String, Image>()
     var w by remember { mutableStateOf(6f) }; var d by remember { mutableStateOf(6f) }; var h by remember { mutableStateOf(3f) }; var roof by remember { mutableStateOf(true) }
     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) { NumField("Ancho", w, Modifier.weight(1f)) { w = it.coerceIn(1f, 200f) }; NumField("Fondo", d, Modifier.weight(1f)) { d = it.coerceIn(1f, 200f) }; NumField("Alto", h, Modifier.weight(1f), .5f) { h = it.coerceIn(1f, 50f) } }
     Toggle("Con techo", roof) { roof = it }
-    Btn("Crear habitación", Modifier.fillMaxWidth(), primary = true) { var id = ""; val at = e.insertAt(); e.edit("Crear habitación") { p -> RoomOps.add(p, at, w, h, d, e.layer, roof).also { id = it.second }.first }; e.selectRoom(id) }; Gap()
+    Btn("Colocar habitación", Modifier.fillMaxWidth(), primary = true) { e.arm(Piece.RoomBox(w, h, d, roof)) }; Label("Tocá el mapa para usar estas medidas, o arrastrá de esquina a esquina."); Gap()
     val r = e.selectedRooms; Btn("Conectar las dos elegidas", Modifier.fillMaxWidth(), enabled = r.size == 2) { e.edit("Conectar habitaciones") { RoomOps.connect(it, r[0].id, r[1].id) } }
     Label(if (r.size == 2) "${r[0].name} y ${r[1].name}" else "Activá «Varios» y tocá dos habitaciones, o elegilas en la lista."); Section("Habitaciones del mapa")
     for (x in e.project.rooms) { val on = r.any { it.id == x.id }; Row(Modifier.fillMaxWidth().padding(vertical = 2.dp).clip(Ui.shape).background(if (on) Ui.raised else Color.Transparent).clickable { val ids = e.session.project.objects.filter { it.groupId == x.id }.map { it.id }.toSet(); e.session.select(if (!e.multi) ids else if (on) e.session.selection - ids else e.session.selection + ids) }.heightIn(min = 46.dp).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) { OneLine(x.name, Modifier.weight(1f)); Label("${fmt(x.w, 1)}×${fmt(x.d, 1)} m") } }
@@ -106,7 +106,7 @@ private val thumbs = HashMap<String, Image>()
 }
 private fun nz(v: Float) = if (kotlin.math.abs(v) < .001f) .001f else v
 
-@Composable private fun SnapBlock(e: EditorState) { Section("Ajuste al mover"); Toggle("Ajustar a pasos fijos (giros de 15°)", e.snap) { e.snap = it }; Chips(listOf(.05f, .1f, .25f, .5f, 1f, 2f), e.snapStep, { "${fmt(it, 2)} m" }) { e.snapStep = it } }
+@Composable private fun SnapBlock(e: EditorState) { Section("Ajuste al mover"); Toggle("Imán: pegar piezas por los bordes", e.magnet) { e.magnet = it }; Toggle("Ajustar a pasos fijos (giros de 15°)", e.snap) { e.snap = it }; Chips(listOf(.05f, .1f, .25f, .5f, 1f, 2f), e.snapStep, { "${fmt(it, 2)} m" }) { e.snapStep = it } }
 
 @Composable private fun GeometryTools(e: EditorState, o: SceneObject) = Column(Modifier.fillMaxWidth().padding(top = 8.dp).border(1.dp, Ui.accent, Ui.shape).padding(10.dp)) { when (e.tool) {
     Tool3D.VERTEX -> { Text("Editar vértices", color = Ui.text); Label(if (e.vertex == null) "Tocá cerca de un vértice del objeto." else "Arrastrá un eje, o usá X, Y, Z con los botones − y +."); SliderRow("Radio de arrastre (m)", e.radius, 0f..10f, 1) { e.radius = it } }
@@ -132,11 +132,11 @@ private fun sideName(s: Side) = when (s) { Side.NORTH -> "Norte"; Side.SOUTH -> 
 
 @Composable private fun CollisionPanel(e: EditorState) { val p = e.project; var kind by remember { mutableStateOf(CollisionKind.BLOCKED) }; var slope by remember { mutableStateOf(45f) }; var tris by remember { mutableStateOf(48f) }; val objs = e.selectedObjectIds
     Label("Tipo"); Chips(CollisionKind.entries, kind, { it.label }, { Color(it.color) }) { kind = it }
-    Section("Volumen nuevo"); ButtonGrid(listOf("Cuadrada" to (CollisionShape.BOX to Vec3(2f, 2f, 2f)), "Rectangular" to (CollisionShape.BOX to Vec3(4f, 2f, 1f)), "Cilíndrica" to (CollisionShape.CYLINDER to Vec3(2f, 2f, 2f))), 3) { (t, s), m -> Btn(t, m) { e.showCollisions = true; e.insert("Crear colisión") { CollisionOps.add(it, s.first, kind, e.insertAt(), s.second) }; e.chooseTool(Tool3D.MOVE) } }
+    Section("Volumen nuevo"); ButtonGrid(listOf("Cuadrada" to (CollisionShape.BOX to Vec3(2f, 2f, 2f)), "Rectangular" to (CollisionShape.BOX to Vec3(4f, 2f, 1f)), "Cilíndrica" to (CollisionShape.CYLINDER to Vec3(2f, 2f, 2f))), 3) { (t, s), m -> Btn(t, m) { e.arm(Piece.Volume(s.first, kind, s.second)) } }
     Section("A partir de los objetos elegidos"); if (objs.isEmpty()) Label("Elegí uno o más objetos para usar estas opciones."); SliderRow("Triángulos máximos por objeto", tris, 8f..400f) { tris = it }
-    fun from(s: CollisionShape) = App.run("Creando colisiones", { var q = p; for (i in objs) q = CollisionOps.fromObject(q, i, s, kind, tris.toInt()); q }) { q -> e.showCollisions = true; e.edit("Colisiones de objetos") { q } }
+    fun from(s: CollisionShape) = App.run("Creando colisiones", { var q = p; for (i in objs) q = CollisionOps.fromObject(q, i, s, kind, tris.toInt()); q }) { q -> e.edit("Colisiones de objetos") { q } }
     ButtonGrid(listOf("Caja" to CollisionShape.BOX, "Cilindro" to CollisionShape.CYLINDER, "Geometría simple" to CollisionShape.MESH), 3) { (t, s), m -> Btn(t, m, enabled = objs.isNotEmpty()) { from(s) } }
-    SliderRow("Pendiente máxima para caminar (grados)", slope, 5f..85f) { slope = it }; Btn("Crear superficie transitable", Modifier.fillMaxWidth(), enabled = objs.isNotEmpty()) { App.run("Calculando superficie", { CollisionOps.walkable(p, objs, slope, tris.toInt() * maxOf(1, objs.size)) }) { q -> if (q == null) App.say("Esos objetos no tienen caras con esa pendiente") else { e.showCollisions = true; e.edit("Superficie transitable") { q } } } }
+    SliderRow("Pendiente máxima para caminar (grados)", slope, 5f..85f) { slope = it }; Btn("Crear superficie transitable", Modifier.fillMaxWidth(), enabled = objs.isNotEmpty()) { App.run("Calculando superficie", { CollisionOps.walkable(p, objs, slope, tris.toInt() * maxOf(1, objs.size)) }) { q -> if (q == null) App.say("Esos objetos no tienen caras con esa pendiente") else { e.edit("Superficie transitable") { q } } } }
     Section("Colisiones (${p.collisions.size})"); if (p.collisions.isEmpty()) Label("Todavía no hay colisiones.")
     for (c in p.collisions.take(200)) Row(Modifier.fillMaxWidth().clip(Ui.shape).background(if (c.id in e.selection) Ui.raised else Color.Transparent).clickable { e.session.select(setOf(c.id)); e.panel = Panel.PROPS }.heightIn(min = 46.dp).padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically) { Box(Modifier.size(12.dp).background(Color(c.kind.color))); OneLine(c.name, Modifier.weight(1f).padding(start = 8.dp)); Label(c.shape.label, size = 11); ToolBtn(R.drawable.ic_trash, "Eliminar ${c.name}", showLabel = false) { e.edit("Eliminar colisión") { CollisionOps.delete(it, setOf(c.id)) } } }
     if (p.collisions.size > 200) Label("Se muestran las primeras 200; las demás se eligen tocándolas en el visor.") }
@@ -148,8 +148,8 @@ private fun sideName(s: Side) = when (s) { Side.NORTH -> "Norte"; Side.SOUTH -> 
     if (c.kind == CollisionKind.DAMAGE) NumField("Daño por segundo", c.value, step = 5f, onEnd = end) { v -> up { it.copy(value = v) } }; if (c.kind == CollisionKind.TRIGGER) { Gap(); TextBox("Evento que activa", c.event, onEnd = end) { v -> up { it.copy(event = v) } } }
     Gap(); Btn("Eliminar colisión", danger = true, icon = R.drawable.ic_trash) { e.delete() } }
 
-@Composable private fun GamePanel(e: EditorState) { val p = e.project; Label("Tocá un elemento para agregarlo donde mira la cámara.")
-    ButtonGrid(MarkerType.entries, 2) { t, m -> Btn(t.label, m) { e.showMarkers = true; e.insert("Agregar ${t.label.lowercase()}") { SceneOps.addMarker(it, t, e.insertAt()) }; e.chooseTool(Tool3D.MOVE) } }
+@Composable private fun GamePanel(e: EditorState) { val p = e.project; Label("Elegí un elemento y tocá el mapa para colocarlo.")
+    ButtonGrid(MarkerType.entries, 2) { t, m -> Btn(t.label, m) { e.showMarkers = true; e.arm(Piece.Mark(t)) } }
     Section("En el mapa (${p.markers.size})"); if (p.markers.none { it.type == MarkerType.PLAYER_SPAWN }) Label("Falta el punto de aparición del jugador.", Ui.accent)
     for (k in p.markers) Row(Modifier.fillMaxWidth().clip(Ui.shape).background(if (k.id in e.selection) Ui.raised else Color.Transparent).clickable { e.session.select(setOf(k.id)); e.panel = Panel.PROPS }.heightIn(min = 46.dp).padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically) { Box(Modifier.size(12.dp).background(Color(k.type.color))); OneLine(k.name, Modifier.weight(1f).padding(start = 8.dp)); Label(k.tag, size = 11) } }
 

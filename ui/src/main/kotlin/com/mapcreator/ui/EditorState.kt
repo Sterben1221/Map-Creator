@@ -10,6 +10,7 @@ import com.mapcreator.objects.*
 import com.mapcreator.render2d.Map2DHost
 import com.mapcreator.render2d.Tool2D
 import com.mapcreator.render3d.*
+import kotlin.math.abs
 
 enum class Panel(val label: String, val icon: Int, val in3d: Boolean, val in2d: Boolean) {
     BUILD("Construir", R.drawable.ic_add, true, false), TILES("Tiles", R.drawable.ic_grid, false, true), OBJECTS("Objetos", R.drawable.ic_library, true, false), PROPS("Propiedades", R.drawable.ic_props, true, false),
@@ -46,7 +47,15 @@ class EditorState(p: Project) : Scene3DHost, Map2DHost {
     var multi by mutableStateOf(false)
     var insideGroups by mutableStateOf(false)
     var grid by mutableStateOf(true)
-    var showCollisions by mutableStateOf(true)
+    /** Si está apagado, las colisiones solo se ven al trabajar con ellas. */
+    var showCollisions by mutableStateOf(false)
+    val collisionsVisible: Boolean get() = showCollisions || panel == Panel.COLLISION || piece is Piece.Volume || collisionSelected
+    private val collisionSelected: Boolean get() { val s = selection; return s.isNotEmpty() && project.collisions.any { it.id in s } }
+    var magnet by mutableStateOf(true)
+    var guides by mutableStateOf<List<Pair<Vec3, Vec3>>>(emptyList())
+    /** Pieza elegida para colocar tocando el mapa. */
+    var piece by mutableStateOf<Piece?>(null); private set
+    var pieceRot by mutableStateOf(0f)
     var showMarkers by mutableStateOf(true)
     var wire by mutableStateOf(false)
     var retro by mutableStateOf(true)
@@ -83,7 +92,7 @@ class EditorState(p: Project) : Scene3DHost, Map2DHost {
 
     val selectedObjects: List<SceneObject> get() { val s = selection; return if (s.isEmpty()) emptyList() else project.objects.filter { it.id in s } }
     val selectedObjectIds: Set<String> get() = selectedObjects.map { it.id }.toSet()
-    fun chooseTool(t: Tool3D) { tool = t; if (t != Tool3D.VERTEX) vertex = null; if (t != Tool3D.FACE) faces = null
+    fun chooseTool(t: Tool3D) { drop(); tool = t; if (t != Tool3D.VERTEX) vertex = null; if (t != Tool3D.FACE) faces = null
         if (t in setOf(Tool3D.VERTEX, Tool3D.FACE, Tool3D.SCULPT)) { panel = Panel.PROPS; if (selectedObjects.size != 1) App.say("Tocá un objeto para editar su geometría") } }
 
     fun pivot(): Vec3? { if (tool == Tool3D.VERTEX) return vertex; val s = selection; if (s.isEmpty()) return null; val p = project; if (s.size == 1) { val id = s.first(); p.objectMap[id]?.let { return it.pos }; p.collisions.firstOrNull { it.id == id }?.let { return it.pos }; p.markers.firstOrNull { it.id == id }?.let { if (it.type != MarkerType.ROUTE) return it.pos } }
@@ -104,7 +113,7 @@ class EditorState(p: Project) : Scene3DHost, Map2DHost {
                 for (i in 0 until m.vertexCount) { val w = Mat4.point(one.matrix, m.p(i)); val v = w - ray.o; val t = v.dot(ray.d); if (t < 0) continue; val off = (v - ray.d * t).length(); val score = off + if (hit != null && t > h.first + .3f) (t - h.first) * .5f else 0f; if (score < bd) { bd = score; best = w } }
                 val b = best; if (b != null && (hit != null || bd < view.camera.dist * .05f)) { vertex = b; return } } }
         val hits = ArrayList<Picking.Hit>(); Picking.objects(ray, p)?.let { hits.add(it) }
-        if (showCollisions && panel == Panel.COLLISION) Picking.collisions(ray, p)?.let { hits.add(it.copy(t = it.t - 1e4f)) }
+        if (panel == Panel.COLLISION) Picking.collisions(ray, p)?.let { hits.add(it.copy(t = it.t - 1e4f)) }
         if (showMarkers) Picking.markers(ray, p)?.let { hits.add(it) }
         val h = hits.minByOrNull { it.t }; if (h != null) pick(h.id) else if (!multi) { session.select(emptySet()); vertex = null; faces = null }
     }
@@ -122,7 +131,43 @@ class EditorState(p: Project) : Scene3DHost, Map2DHost {
     override fun onDragScale(factor: Vec3) { val pv = gesturePivot() ?: return; live("Escalar") { SceneOps.scale(it, session.selection, factor, pv) } }
     override fun onSculpt(ray: Ray) { val o = session.selection.singleOrNull()?.let { session.project.objectMap[it] } ?: return; val m = session.project.meshOf(o) ?: return; val h = Picking.mesh(ray, m, o.matrix) ?: return; val inv = Mat4.invert(o.matrix) ?: return; val s = (Math.abs(o.scale.x) + Math.abs(o.scale.z)) / 2
         live("Esculpir") { p -> ObjectOps.setMesh(p, o.id, MeshOps.moveVertices(m, Mat4.point(inv, ray.o + ray.d * h.first), sculptRadius / s, Mat4.dir(inv, Vec3(0f, sculptForce, 0f)))) } }
-    override fun onDragEnd() { dragPivot = null; session.endGesture() }
+    override fun onDragEnd() { dragPivot = null; dragBox = null; guides = emptyList(); session.endGesture() }
+
+    // ---- Imanes y colocación ----
+    private var dragBox: Aabb? = null
+    /** Alcance del imán según el acercamiento: siempre se siente parecido bajo el dedo. */
+    private fun reach() = ((App.view3d?.camera?.dist ?: 15f) * .02f).coerceIn(.12f, .7f)
+    override fun adjustMove(raw: Vec3, stepped: Vec3, axis: Int): Vec3 {
+        val s = session.selection; val p = session.project
+        if (!magnet || tool != Tool3D.MOVE || s.none { p.objectMap[it]?.let { o -> Magnet.square(o) } ?: false }) { guides = emptyList(); return stepped }
+        val b = dragBox ?: (SceneOps.bounds(p, s) ?: return stepped).also { dragBox = it }
+        val r = Magnet.adjust(p, s, Aabb(b.min + raw, b.max + raw), reach(), axis == 1 || abs(raw.y) > .01f)
+        fun use(k: Int, on: Boolean) = on && (axis < 0 || axis == k)
+        guides = r.guides.map { it.a to it.b }.filter { axis < 0 || use(axis, if (axis == 0) r.onX else if (axis == 1) r.onY else r.onZ) }
+        return Vec3(if (use(0, r.onX)) raw.x + r.delta.x else stepped.x, if (use(1, r.onY)) raw.y + r.delta.y else stepped.y, if (use(2, r.onZ)) raw.z + r.delta.z else stepped.z)
+    }
+
+    private var placeBase: Project? = null; private var placeFrom: Placer.Surface? = null
+    /** Deja una pieza lista: cada toque coloca una hasta tocar Listo. En pantalla compacta cierra el panel para ver el mapa. */
+    fun arm(x: Piece) { session.endGesture(); tool = Tool3D.SELECT; vertex = null; faces = null; session.select(emptySet()); piece = x; pieceRot = 0f; mode2d = false; if (App.compact) panel = null }
+    /** Termina de colocar. */
+    fun drop() { if (piece != null) { onPlaceCancel(); piece = null } }
+    private fun settings() = Placer.Settings(if (snap) snapStep else 0f, magnet, reach(), layer, pieceRot)
+    private fun put(end: Vec3?, from: Placer.Surface) { val x = piece ?: return; val base = placeBase ?: return
+        try { val r = Placer.place(base, x, from, end, settings()); session.gesture("Colocar ${x.label.lowercase()}") { r.project }; session.select(r.ids); guides = r.guides.map { it.a to it.b } }
+        catch (e: OutOfMemoryError) { onPlaceCancel(); App.say("Memoria insuficiente para colocar la pieza") } catch (e: Exception) { onPlaceCancel(); App.say(e.message ?: "No se pudo colocar la pieza") } }
+    override fun onPlaceStart(ray: Ray) { val x = piece ?: return; session.endGesture(); val p = session.project
+        val s = Placer.surface(p, ray); if (s == null) { App.say("Ahí no hay suelo: usá la vista en perspectiva o la superior"); return }
+        // Los materiales nuevos se preparan una sola vez, así arrastrar no genera texturas a cada paso.
+        placeBase = p; placeFrom = s
+        try { val r = Placer.place(p, x, s, null, settings()); placeBase = p.copy(materials = r.project.materials, textures = r.project.textures) } catch (e: Exception) { }
+        put(null, s) }
+    override fun onPlaceDrag(ray: Ray) { val x = piece ?: return; val base = placeBase ?: return; val s = placeFrom ?: return
+        if (x.stretches) { val y = s.point.y; Picking.plane(ray, Vec3(0f, y, 0f), Vec3(0f, 1f, 0f))?.takeIf { (it - s.point).length() < 300f }?.let { put(it, s) } } else Placer.surface(base, ray)?.let { put(null, it) } }
+    override fun onPlaceEnd() { placeBase = null; placeFrom = null; guides = emptyList(); session.endGesture(); afterEdit() }
+    override fun onPlaceCancel() { placeBase = null; placeFrom = null; guides = emptyList(); if (piece != null) session.cancelGesture() }
+    /** Alternativa sin tocar el mapa: coloca donde mira la cámara. */
+    fun placeAtCenter() { val t = App.view3d?.camera?.target ?: Vec3.ZERO; if (piece == null) return; onPlaceStart(Ray(Vec3(t.x, 60f, t.z), Vec3(0f, -1f, 0f))); onPlaceEnd() }
     override fun onGlError(msg: String) { App.report = "Visor 3D" to listOf(msg) }
 
     // ---- Acciones comunes ----

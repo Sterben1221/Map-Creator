@@ -25,6 +25,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.mapcreator.core.*
 import com.mapcreator.exporters.*
+import com.mapcreator.map.Piece
 import com.mapcreator.map.SceneOps
 import com.mapcreator.objects.ObjectOps
 import com.mapcreator.render2d.Map2DView
@@ -37,7 +38,7 @@ import java.util.zip.ZipOutputStream
 @Composable fun EditorScreen(e: EditorState) {
     var leaving by remember { mutableStateOf(false) }; var exporting by remember { mutableStateOf(false) }; var saveAs by remember { mutableStateOf(false) }; var importing by remember { mutableStateOf(false) }
     fun back() { if (e.dirty) leaving = true else App.closeEditor(false) }
-    BackHandler { if (App.mapOnly) App.showMapOnly(false) else if (e.panel != null) e.panel = null else back() }
+    BackHandler { if (e.piece != null) e.drop() else if (App.mapOnly) App.showMapOnly(false) else if (e.panel != null) e.panel = null else back() }
     val conf = LocalConfiguration.current; val land = conf.screenWidthDp > conf.screenHeightDp; val wide = conf.screenWidthDp >= 1000
     val full = App.mapOnly; val names = !App.compact
     // El visor conserva siempre su lugar en el árbol: así no se vuelve a crear al abrir paneles o pasar a pantalla completa.
@@ -65,7 +66,7 @@ import java.util.zip.ZipOutputStream
     var more by remember { mutableStateOf(false) }; var plat by remember { mutableStateOf(false) }; val p = e.project
     Row(Modifier.fillMaxWidth().background(Ui.panel).padding(horizontal = 2.dp), verticalAlignment = Alignment.CenterVertically) {
         ToolBtn(R.drawable.ic_back, "Volver al inicio", showLabel = false, onClick = back)
-        Chip("2D", e.mode2d) { e.mode2d = true; if (e.panel?.in2d == false) e.panel = null }; Spacer(Modifier.width(3.dp)); Chip("3D", !e.mode2d) { e.mode2d = false; if (e.panel?.in3d == false) e.panel = null }
+        Chip("2D", e.mode2d) { e.drop(); e.mode2d = true; if (e.panel?.in2d == false) e.panel = null }; Spacer(Modifier.width(3.dp)); Chip("3D", !e.mode2d) { e.mode2d = false; if (e.panel?.in3d == false) e.panel = null }
         Column(Modifier.weight(1f).padding(horizontal = 6.dp)) { OneLine(p.name + if (e.dirty) " *" else "", size = 12); OneLine("${p.triCount}/${p.settings.triBudget} tri", color = if (p.triCount > p.settings.triBudget) Ui.danger else Ui.muted, size = 10) }
         ToolBtn(R.drawable.ic_undo, "Deshacer", enabled = e.canUndo, showLabel = false) { e.undo() }; ToolBtn(R.drawable.ic_redo, "Rehacer", enabled = e.canRedo, showLabel = false) { e.redo() }; ToolBtn(R.drawable.ic_save, "Guardar", showLabel = false) { App.save() }
         if (land) { ToolBtn(R.drawable.ic_import, "Importar", showLabel = false, onClick = import); ToolBtn(R.drawable.ic_export, "Exportar", showLabel = false, onClick = export) }
@@ -124,9 +125,9 @@ import java.util.zip.ZipOutputStream
 }
 
 @Composable private fun View3D(e: EditorState, box: BoxScope) = with(box) {
-    val p = e.project; val sel = e.selection; val piv = e.pivot(); val tool = e.tool; val ax = e.axis; val sm = if (e.snap) e.snapStep else 0f; val sr = if (e.snap) 15f else 0f; val g = e.grid; val c = e.showCollisions; val m = e.showMarkers; val w = e.wire; val rt = e.retro; val f = e.faces
+    val p = e.project; val sel = e.selection; val piv = e.pivot(); val tool = e.tool; val ax = e.axis; val sm = if (e.snap) e.snapStep else 0f; val sr = if (e.snap) 15f else 0f; val g = e.grid; val c = e.collisionsVisible; val m = e.showMarkers; val w = e.wire; val rt = e.retro; val f = e.faces; val pc = e.piece; val gd = e.guides
     var view by remember { mutableStateOf<Scene3DView?>(null) }; var views by remember { mutableStateOf(false) }; var preset by remember { mutableStateOf(ViewPreset.PERSPECTIVE) }
-    AndroidView({ ctx -> Scene3DView(ctx, e).also { v -> val old = App.view3d; if (old != null) { v.camera.target = old.camera.target; v.camera.yaw = old.camera.yaw; v.camera.pitch = old.camera.pitch; v.camera.dist = old.camera.dist } else v.frame(e.session.project.sceneBounds()); view = v; App.view3d = v } }, Modifier.fillMaxSize(), update = { it.update(p, sel, piv, tool, ax, sm, sr, g, c, m, w, rt, f) })
+    AndroidView({ ctx -> Scene3DView(ctx, e).also { v -> val old = App.view3d; if (old != null) { v.camera.target = old.camera.target; v.camera.yaw = old.camera.yaw; v.camera.pitch = old.camera.pitch; v.camera.dist = old.camera.dist } else v.frame(e.session.project.sceneBounds()); view = v; App.view3d = v } }, Modifier.fillMaxSize(), update = { it.update(p, sel, piv, tool, ax, sm, sr, g, c, m, w, rt, f, pc != null, gd) })
     Column(Modifier.align(Alignment.TopEnd).padding(4.dp).clip(Ui.shape).background(Ui.panel.copy(alpha = .7f))) {
         FullBtn()
         if (!App.mapOnly) {
@@ -135,11 +136,16 @@ import java.util.zip.ZipOutputStream
             DropdownMenu(views, { views = false }) { for (v in ViewPreset.entries) DropdownMenuItem({ Text("Vista ${v.label.lowercase()}", color = if (v == preset) Ui.accent else Ui.text) }, { views = false; preset = v; view?.setPreset(v) })
                 DropdownMenuItem({ Text("Girar a la izquierda") }, { view?.change { orbit(-45f, 0f) } }); DropdownMenuItem({ Text("Girar a la derecha") }, { view?.change { orbit(45f, 0f) } })
                 DropdownMenuItem({ Text(if (e.wire) "Ver superficies" else "Ver alambre") }, { views = false; e.wire = !e.wire }); DropdownMenuItem({ Text(if (e.retro) "Quitar efectos de época" else "Ver efectos de época") }, { views = false; e.retro = !e.retro })
-                DropdownMenuItem({ Text(if (e.showCollisions) "Ocultar colisiones" else "Mostrar colisiones") }, { views = false; e.showCollisions = !e.showCollisions }); DropdownMenuItem({ Text(if (e.showMarkers) "Ocultar elementos de juego" else "Mostrar elementos de juego") }, { views = false; e.showMarkers = !e.showMarkers })
+                DropdownMenuItem({ Text(if (e.showCollisions) "Colisiones: solo al editarlas" else "Colisiones: ver siempre") }, { views = false; e.showCollisions = !e.showCollisions }); DropdownMenuItem({ Text(if (e.showMarkers) "Ocultar elementos de juego" else "Mostrar elementos de juego") }, { views = false; e.showMarkers = !e.showMarkers })
                 DropdownMenuItem({ Text("Acercar") }, { view?.change { zoom(1.25f) } }); DropdownMenuItem({ Text("Alejar") }, { view?.change { zoom(.8f) } }); DropdownMenuItem({ Text(if (e.zoomButtons) "Ocultar botones de zoom" else "Mostrar botones de zoom") }, { views = false; e.zoomButtons = !e.zoomButtons })
                 DropdownMenuItem({ Text(if (e.grid) "Ocultar cuadrícula" else "Mostrar cuadrícula") }, { views = false; e.grid = !e.grid }); DropdownMenuItem({ Text(if (e.flyPad) "Ocultar flechas de vuelo" else "Vuelo: mostrar flechas") }, { views = false; e.flyPad = !e.flyPad }) } }
         if (e.zoomButtons) { ToolBtn(R.drawable.ic_plus, "Acercar", showLabel = false) { view?.change { zoom(1.25f) } }; ToolBtn(R.drawable.ic_minus, "Alejar", showLabel = false) { view?.change { zoom(.8f) } } } } }
     if (e.flyPad) FlyPad(Modifier.align(Alignment.BottomStart).padding(8.dp)) { a, b, h -> view?.let { v -> val k = v.camera.dist * .012f; v.change { fly(a * k, b * k, h * k) } } }
+    // Solo aparece mientras se colocan piezas.
+    if (pc != null) Row(Modifier.align(Alignment.BottomCenter).padding(6.dp).clip(Ui.shape).background(Ui.panel.copy(alpha = .9f)).padding(start = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.widthIn(max = 190.dp)) { OneLine(pc.label, color = Ui.accent, size = 13); Label(if (pc.stretches) "Tocá, o arrastrá para darle tamaño" else "Tocá el lugar", size = 10) }
+        if (pc !is Piece.RoomBox) ToolBtn(R.drawable.ic_rotate, "Girar 90° la próxima", e.pieceRot != 0f, showLabel = false) { e.pieceRot = (e.pieceRot + 90f) % 360f }
+        ToolBtn(R.drawable.ic_frame, "Colocar en el centro de la vista", showLabel = false) { e.placeAtCenter() }; ToolBtn(R.drawable.ic_check, "Listo", showLabel = false) { e.drop() } }
     if (sel.isNotEmpty()) { val o = e.selectedObjects; Label(if (o.size == 1) "${o[0].name}, ${p.meshOf(o[0])?.triCount ?: 0} tri" else if (o.size > 1) "${o.size} objetos" else p.collisions.firstOrNull { it.id in sel }?.name ?: p.markers.firstOrNull { it.id in sel }?.name ?: "", Ui.text, 12, Modifier.align(Alignment.TopStart).padding(6.dp).clip(Ui.shape).background(Ui.panel.copy(alpha = .85f)).padding(horizontal = 8.dp, vertical = 4.dp)) }
     e.menuAt?.let { (x, y) -> Box(Modifier.offset { IntOffset(x.toInt(), y.toInt()) }) { DropdownMenu(true, { e.menuAt = null }) { @Composable fun opt(t: String, danger: Boolean = false, f: () -> Unit) = DropdownMenuItem({ Text(t, color = if (danger) Ui.danger else Ui.text) }, { e.menuAt = null; f() })
         if (sel.isEmpty()) { opt("Seleccionar todo") { e.session.select(e.project.objects.filter { o -> !e.project.isLocked(o) && e.project.isVisible(o) }.map { o -> o.id }.toSet()) }; opt("Agregar pieza") { e.panel = Panel.BUILD } }
