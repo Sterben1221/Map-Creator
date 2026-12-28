@@ -75,9 +75,10 @@ class EditorState(p: Project) : Scene3DHost, Map2DHost {
     var playMsg by mutableStateOf<String?>(null); private set
     var playStick by mutableStateOf<FloatArray?>(null); private set
     private var hadMapOnly = false; private var msgUntil = 0L
-    fun startPlay() {
+    /** visual: versión optimizada para ver cómo quedaría lo que se exporta. */
+    fun startPlay(visual: Project? = null) {
         val p = session.project; if (p.objects.none { p.isVisible(it) }) { App.report = "Todavía no hay nada para recorrer" to listOf("Probar mapa usa las piezas en 3D.", "Si trabajaste en 2D, abrí el panel Mapa y convertí la cuadrícula a 3D."); return }
-        val at = insertAt(); drop(); App.run("Preparando la prueba", { PlaySession(p, at) }) { s -> hadMapOnly = App.mapOnly; mode2d = false; menuAt = null; playHp = 100; playMsg = null; playStick = null; msgUntil = 0L; play = s; App.showMapOnly(true) }
+        val at = insertAt(); drop(); App.run("Preparando la prueba", { PlaySession(p, at).also { s -> visual?.let { s.show(it) } } }) { s -> hadMapOnly = App.mapOnly; mode2d = false; menuAt = null; playHp = 100; playMsg = null; playStick = null; msgUntil = 0L; play = s; App.showMapOnly(true) }
     }
     fun stopPlay() { if (play == null) return; play = null; playStick = null; App.showMapOnly(hadMapOnly) }
     override fun onPlayFrame(stick: FloatArray?) { val s = play ?: return; val now = System.currentTimeMillis(); val h = s.hp.toInt(); if (h != playHp) playHp = h

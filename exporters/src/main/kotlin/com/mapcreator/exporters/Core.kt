@@ -4,7 +4,9 @@ import com.mapcreator.core.*
 import com.mapcreator.textures.TexOps
 
 enum class ImageFormat(val ext: String) { PNG("png"), BMP("bmp") }
-data class ExportOptions(val image: ImageFormat = ImageFormat.PNG, val includeHidden: Boolean = false, /** Unidades del motor por metro. */ val unitsPerMeter: Float? = null)
+data class ExportOptions(val image: ImageFormat = ImageFormat.PNG, val includeHidden: Boolean = false, /** Unidades del motor por metro. */ val unitsPerMeter: Float? = null,
+    /** Proyecto sin optimizar. Los exportadores que deducen choques a partir de las piezas tienen que usar este. */ val source: Project? = null,
+    /** Metros que cubre cada baldosa de textura en los exportadores que las cortan: más grande son menos triángulos y más deformación. */ val tile: Float = 2f)
 
 /** Archivos generados (ruta relativa → contenido) y avisos para el usuario. */
 class ExportResult(val files: LinkedHashMap<String, ByteArray>, val warnings: List<String>)

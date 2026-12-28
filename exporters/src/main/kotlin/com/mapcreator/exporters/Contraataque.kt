@@ -37,7 +37,9 @@ object ContraataqueExporter : MapExporter {
     val px = lx.coerceIn(-s.hx, s.hx); val pz = lz.coerceIn(-s.hz, s.hz); return sqrt((lx - px) * (lx - px) + (lz - pz) * (lz - pz)) to pz }
 
     override fun export(p: Project, o: ExportOptions): ExportResult {
-        val warn = ArrayList<String>(); val q = PlaySession.openDoors(p).let { if (o.includeHidden) it.copy(objects = it.objects.map { x -> x.copy(visible = true) }, layers = it.layers.map { l -> l.copy(visible = true) }) else it }
+        val warn = ArrayList<String>(); fun ready(x: Project) = PlaySession.openDoors(x).let { if (o.includeHidden) it.copy(objects = it.objects.map { x -> x.copy(visible = true) }, layers = it.layers.map { l -> l.copy(visible = true) }) else it }
+        // Los choques salen de las piezas originales; el dibujo, del mapa optimizado si lo hay.
+        val q = ready(o.source ?: p); val look = if (o.source == null) q else ready(p); val drawn = Bake.objects(look, o)
         val objs = Bake.objects(q, o); if (objs.isEmpty()) throw ExportException("No hay objetos 3D visibles para exportar")
         fun team(m: Marker): Int { val t = (m.tag + " " + m.name).lowercase(); return if ("gign" in t || "antiterror" in t) 1 else if ("guerrilla" in t || "terror" in t) 0 else if (m.type == MarkerType.PLAYER_SPAWN) 1 else 0 }
         val marks = p.markers.filter { it.type == MarkerType.PLAYER_SPAWN || it.type == MarkerType.ENEMY_SPAWN }
@@ -97,14 +99,23 @@ object ContraataqueExporter : MapExporter {
         // ---- Geometría ----
         val place = { v: Vec3 -> Vec3(v.x - gx0 + ox, v.y - yBase, -v.z - gz0 + oz) }
         // Pisos, calles y plataformas que tapan el terreno que tienen debajo.
-        val covers = objs.filter { it.role == Role.FLOOR || it.prim?.kind == PrimKind.ROAD || it.prim?.kind == PrimKind.PLATFORM }.flatMap { Solids.of(q, it).let { (l, a) -> if (a) emptyList() else l } }.filter { it.top == it.topEnd }.map { conv(it).moved(ox - gx0, oz - gz0) }
-        var g = Geometry(q, objs, 2f, covers, place); for (d in floatArrayOf(2.6f, 3.2f)) if (g.tris > 4500) g = Geometry(q, objs, d, covers, place).let { n -> if (n.tris < g.tris) n else g }
+        val covers = objs.filter { it.role == Role.FLOOR || it.prim?.kind == PrimKind.ROAD || it.prim?.kind == PrimKind.PLATFORM }.flatMap { sheets(q, it) }.map { conv(it).moved(ox - gx0, oz - gz0) }
+        fun geo(d: Float) = Geometry(look, drawn, d, covers, place).let { a -> if (o.source == null) a else Geometry(q, objs, d, covers, place).let { b -> if (b.tris < a.tris) b else a } }
+        var g = geo(o.tile); for (k in floatArrayOf(1.3f, 1.6f)) if (g.tris > 4500) g = geo(o.tile * k).let { n -> if (n.tris < g.tris) n else g }
         warn.addAll(g.warnings)
-        if (g.tris > 5000) warn.add("El mapa tiene ${g.tris} triángulos una vez dividido para PS2. Con más de 5000 el juego puede ir lento: quitá detalles o reducí polígonos")
+        if (g.tris > 5000) warn.add("El mapa tiene ${g.tris} triángulos una vez dividido para PS2. Con más de 5000 el juego puede ir lento: probá otro nivel de Optimizar o quitá detalles")
         val c = write(p, grid, g, sp0, sp1, free, relief)
         val readme = "MAPA «${p.name}» PARA CONTRAATAQUE\n\n1. Guardá una copia de los archivos map.c y map.h de tu repositorio.\n2. Subí estos map.c y map.h a la raíz del repositorio, reemplazando los anteriores.\n3. GitHub Actions compila el juego solo.\n\nMapa: ${grid.w}×${grid.h} celdas de ${f(cs).trimEnd('f')} m, ${g.tris} triángulos, ${g.textures.size} texturas, ${grid.solids.size} sólidos.\nGUERRILLA: ${sp0.size} lugares. GIGN: ${sp1.size} lugares.\n\nLas puertas se exportan abiertas. No se exportan objetos para recoger, zonas ni luces, porque el juego todavía no los usa.\n" + if (warn.isEmpty()) "" else "\nAvisos:\n" + warn.joinToString("\n") { "- $it" } + "\n"
         return ExportResult(linkedMapOf("map.c" to c.toByteArray(Charsets.US_ASCII), "map.h" to ContraataqueCode.header(grid.w, grid.h, f(cs)).toByteArray(Charsets.US_ASCII), "LEEME.txt" to readme.toByteArray()), warn)
     }
+
+    /** Rectángulos horizontales que se pisan en un objeto sin inclinar, aunque sean láminas sin espesor como el asfalto. */
+    private fun sheets(p: Project, o: SceneObject): List<Solid> { if (o.rot.x != 0f || o.rot.z != 0f || o.scale.x <= 0 || o.scale.y <= 0 || o.scale.z <= 0) return emptyList(); val m = p.meshOf(o)!!; val f = MeshOps.flat(m); val by = HashMap<Int, FloatArray>()
+        if (m.parts.any { p.materialOf(o, it.slot)?.alpha.let { a -> a != null && a != AlphaMode.OPAQUE } }) return emptyList()
+        for (t in f.indices step 3) { val a = m.p(f[t]); val b = m.p(f[t + 1]); val c = m.p(f[t + 2]); val n = (b - a).cross(c - a); if (n.length() < 1e-9f || n.normalized().y < .9999f) continue
+            val r = by.getOrPut(Math.round(a.y * 1000)) { floatArrayOf(1e9f, 1e9f, -1e9f, -1e9f, 0f) }; r[0] = minOf(r[0], a.x, b.x, c.x); r[1] = minOf(r[1], a.z, b.z, c.z); r[2] = maxOf(r[2], a.x, b.x, c.x); r[3] = maxOf(r[3], a.z, b.z, c.z); r[4] += n.length() / 2 }
+        // Solo cuenta si las caras llenan todo el rectángulo.
+        return by.filter { (_, r) -> val full = (r[2] - r[0]) * (r[3] - r[1]); full > .01f && abs(r[4] - full) < full * .01f }.map { (y, r) -> val c = Mat4.point(o.matrix, Vec3((r[0] + r[2]) / 2, y / 1000f, (r[1] + r[3]) / 2)); Solid(c.x, c.z, (r[2] - r[0]) / 2 * o.scale.x, (r[3] - r[1]) / 2 * o.scale.z, c.y - .01f, c.y, c.y, o.rot.y) } }
 
     /** Celdas donde puede pararse un soldado. Dos celdas vecinas libres siempre se pueden recorrer. */
     private class Grid(val c: Float, val w: Int, val h: Int, val solids: List<S>, val ox: Float, val oz: Float, val gw: Float, val gh: Float, val ter: (Float, Float) -> Float, floor: (Float, Float) -> Boolean) {
@@ -179,8 +190,9 @@ object ContraataqueExporter : MapExporter {
             fun cut(t: T, tex: Int, a: V, b: V, c: V, col: Int, d: Int) { val l = floatArrayOf((b.p - a.p).length(), (c.p - b.p).length(), (a.p - c.p).length()); val m = l.indices.maxByOrNull { l[it] }!!
                 if (l[m] <= tile * 1.52f || d > 10) { emit(t, tex, listOf(a, b, c), col); return }
                 when (m) { 0 -> { val q = half(a, b); cut(t, tex, a, q, c, col, d + 1); cut(t, tex, q, b, c, col, d + 1) } 1 -> { val q = half(b, c); cut(t, tex, a, b, q, col, d + 1); cut(t, tex, a, q, c, col, d + 1) } else -> { val q = half(c, a); cut(t, tex, a, b, q, col, d + 1); cut(t, tex, q, b, c, col, d + 1) } } }
-            for (t in all) { val x = t.key?.let { tx[it] }; val col = if (x != null) 0 else { val u = t.key?.let { uses[it] }; if (u == null) t.col else u.tint.getOrPut(t.col) { var r = 0L; var g = 0L; var b = 0L; for (c in u.img.px) { r += c.cr; g += c.cg; b += c.cb }; val n = u.img.px.size; SoftRenderer.mul(rgb((r / n).toInt(), (g / n).toInt(), (b / n).toInt()), t.col) } }
-                for (part in uncovered(t.v, covers)) for (h in 1 until part.size - 1) { val v = listOf(part[0], part[h], part[h + 1])
+            fun T.same(o: T) = key == o.key && m === o.m && col == o.col && small == o.small
+            for ((t, shape) in convex(all, { it.v }, { a, b -> a.same(b) })) { val x = t.key?.let { tx[it] }; val col = if (x != null) 0 else { val u = t.key?.let { uses[it] }; if (u == null) t.col else u.tint.getOrPut(t.col) { var r = 0L; var g = 0L; var b = 0L; for (c in u.img.px) { r += c.cr; g += c.cg; b += c.cb }; val n = u.img.px.size; SoftRenderer.mul(rgb((r / n).toInt(), (g / n).toInt(), (b / n).toInt()), t.col) } }
+                for (part in uncovered(shape, covers)) for (h in 1 until part.size - 1) { val v = listOf(part[0], part[h], part[h + 1])
                     if (x == null) { cut(t, -1, v[0], v[1], v[2], col, 0); continue }
                     for (poly in tiles(v.map { V(it.p, it.u / x.k, it.v / x.k) })) for (i in 1 until poly.size - 1) cut(t, x.id, poly[0], poly[i], poly[i + 1], 0, 0) } }
             // Lo transparente se dibuja al final.
@@ -194,12 +206,28 @@ object ContraataqueExporter : MapExporter {
             for (c in covers) { if (t.none { c.top > it.p.y + .008f && c.top < it.p.y + .3f }) continue; val next = ArrayList<List<V>>()
                 for (poly in out) { var inside = poly; val keep = ArrayList<List<V>>()
                     for (side in 0..3) { fun d(v: V): Float { val (x, z) = c.local(v.p.x, v.p.z)
-                    return when (side) { 0 -> x - c.hx + .08f; 1 -> -x - c.hx + .08f; 2 -> z - c.hz + .08f; else -> -z - c.hz + .08f } }; val outer = split(inside, 1) { d(it) }; if (outer.size > 2 && area(outer) > 1e-4f) keep.add(outer); inside = split(inside, -1) { d(it) }; if (inside.size < 3) break }
+                    return when (side) { 0 -> x - c.hx + .15f; 1 -> -x - c.hx + .15f; 2 -> z - c.hz + .15f; else -> -z - c.hz + .15f } }; val outer = split(inside, 1) { d(it) }; if (outer.size > 2 && area(outer) > 1e-4f) keep.add(outer); inside = split(inside, -1) { d(it) }; if (inside.size < 3) break }
                     val y = if (inside.size < 3) 0f else inside.map { it.p.y }.average().toFloat(); if (inside.size < 3 || area(inside) < 1e-4f || c.top <= y + .008f || c.top >= y + .3f) next.add(poly) else next.addAll(keep) }
                 out = next }
             return out }
         private fun area(l: List<V>): Float { var a = Vec3.ZERO; for (i in 1 until l.size - 1) a += (l[i].p - l[0].p).cross(l[i + 1].p - l[0].p); return a.length() / 2 }
         private inline fun split(l: List<V>, sign: Int, d: (V) -> Float): List<V> { val o = ArrayList<V>(); for (i in l.indices) { val a = l[i]; val b = l[(i + 1) % l.size]; val da = d(a) * sign; val db = d(b) * sign; if (da >= 0) o.add(a); if ((da > 1e-5f && db < -1e-5f) || (da < -1e-5f && db > 1e-5f)) { val k = da / (da - db); o.add(V(a.p + (b.p - a.p) * k, a.u + (b.u - a.u) * k, a.v + (b.v - a.v) * k)) } }; return o }
+        /** Une triángulos vecinos del mismo plano y con la textura continua en polígonos convexos: al dividirlos en baldosas salen menos pedazos. */
+        private fun <X> convex(all: List<X>, get: (X) -> List<V>, same: (X, X) -> Boolean): List<Pair<X, List<V>>> {
+            fun k(v: V) = Triple(Math.round(v.p.x * 1000), Math.round(v.p.y * 1000), Math.round(v.p.z * 1000))
+            class P(val x: X, var v: List<V>) { var live = true; val n = (v[1].p - v[0].p).cross(v[2].p - v[0].p).normalized() }
+            val l = all.map { P(it, get(it)) }; val edge = HashMap<Any, ArrayList<P>>(); for (q in l) for (i in q.v.indices) edge.getOrPut(k(q.v[i]) to k(q.v[(i + 1) % q.v.size])) { ArrayList(1) }.add(q)
+            fun uvAt(q: P, at: V): Boolean { val a = q.v[0]; val b = q.v[1]; val c = q.v[2]; val m = (b.p - a.p).cross(c.p - a.p); val d = m.dot(m); if (d < 1e-14f) return false; val y = (at.p - a.p).cross(c.p - a.p).dot(m) / d; val z = (b.p - a.p).cross(at.p - a.p).dot(m) / d; val x = 1 - y - z; return abs(a.u * x + b.u * y + c.u * z - at.u) < 2e-3f && abs(a.v * x + b.v * y + c.v * z - at.v) < 2e-3f && abs((at.p - a.p).dot(q.n)) < 2e-3f }
+            for (q in l) { if (!q.live) continue; var again = true
+                while (again) { again = false
+                    for (i in q.v.indices) { val a = q.v[i]; val b = q.v[(i + 1) % q.v.size]; val o = edge[k(b) to k(a)]?.firstOrNull { it.live && it !== q && it.n.dot(q.n) > .99995f && same(q.x, it.x) } ?: continue
+                        if (o.v.any { !uvAt(q, it) }) continue; val j = o.v.indices.firstOrNull { k(o.v[it]) == k(b) && k(o.v[(it + 1) % o.v.size]) == k(a) } ?: continue
+                        val r = ArrayList<V>(); for (s in 1..q.v.size) r.add(q.v[(i + s) % q.v.size]); for (s in 2 until o.v.size) r.add(o.v[(j + s) % o.v.size])
+                        // r empieza en b, recorre q hasta a y sigue por el otro polígono hasta volver a b.
+                        var ok = true; val c = ArrayList<V>(); for (s in r.indices) { val p0 = r[(s + r.size - 1) % r.size].p; val p1 = r[s].p; val p2 = r[(s + 1) % r.size].p; val e = (p1 - p0).normalized().cross((p2 - p1).normalized()).dot(q.n); if (e < -1e-3f || (abs(e) <= 1e-3f && (p1 - p0).dot(p2 - p1) < 0)) { ok = false; break }; if (e > 1e-3f) c.add(r[s]) }
+                        if (!ok || c.size < 3 || c.size > 12) continue
+                        o.live = false; q.v = c; for (s in c.indices) edge.getOrPut(k(c[s]) to k(c[(s + 1) % c.size])) { ArrayList(1) }.add(q); again = true; break } } }
+            return l.filter { it.live }.map { it.x to it.v } }
         /** Corta un triángulo por los bordes de cada repetición y lleva las UV al rango 0..1. */
         private fun tiles(t: List<V>): List<List<V>> {
             fun clip(l: List<V>, axis: Int, at: Float, keepAbove: Boolean): List<V> { val o = ArrayList<V>(); fun d(x: V) = ((if (axis == 0) x.u else x.v) - at) * if (keepAbove) 1 else -1

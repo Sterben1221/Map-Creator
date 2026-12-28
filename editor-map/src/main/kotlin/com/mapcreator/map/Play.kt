@@ -71,6 +71,9 @@ class PlaySession(source: Project, fallback: Vec3) {
     /** Escenario con las puertas abiertas: se quitan las hojas y quedan los marcos. */
     val project: Project = openDoors(source)
     val world = PlayWorld(project)
+    /** Otra versión del mapa para dibujar, por ejemplo la optimizada. Los choques siguen saliendo del original. */
+    var visual: Project? = null; private set
+    fun show(p: Project) { visual = openDoors(p) }
     private val spawnMark = source.markers.firstOrNull { it.type == MarkerType.PLAYER_SPAWN }
     val hasSpawn get() = spawnMark != null
     var pos = Vec3.ZERO; private set

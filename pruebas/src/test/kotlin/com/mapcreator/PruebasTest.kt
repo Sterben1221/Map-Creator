@@ -200,4 +200,32 @@ class PruebasTest {
         // La etiqueta manda sobre el tipo de aparición.
         assertTrue("aparición" in falla(p.copy(markers = p.markers.map { if (it.type == MarkerType.ENEMY_SPAWN) it.copy(tag = "GIGN") else it })))
         val far = p.copy(objects = p.objects + p.objects[0].copy(id = "lejos", pos = Vec3(200f, 0f, 0f))); assertTrue("admite hasta" in falla(far)) }
+
+    private fun distintos(a: Project, b: Project): Double { val box = a.sceneBounds()!!; var n = 0; var d = 0
+        for (yaw in listOf(20f, 110f, 200f, 290f)) for (pitch in listOf(12f, 50f)) { val c = Camera(); c.frame(box); c.yaw = yaw; c.pitch = pitch; val x = SoftRenderer.render(a, 320, 240, c); val y = SoftRenderer.render(b, 320, 240, c)
+            for (i in x.px.indices) { n++; val p = x.px[i]; val q = y.px[i]; if (abs(p.cr - q.cr) + abs(p.cg - q.cg) + abs(p.cb - q.cb) > 48) d++ } }
+        return 100.0 * d / n }
+
+    @Test fun optimizarSinPerdidaSeVeIgual() {
+        for (p in listOf(Ejemplos.mapa3d(), Ejemplos.combinado())) { val r = Optimizer.run(p, OptLevel.EXACT); assertTrue(r.after.tris < r.before.tris); assertTrue(r.hidden > 0); val d = distintos(p, r.project); println("sin pérdida: ${r.before.tris} -> ${r.after.tris}, píxeles distintos ${"%.3f".format(d)} %"); assertTrue("cambian $d %", d < .3)
+            assertEquals(p.objects.map { it.id }, r.project.objects.map { it.id }); assertEquals(p.collisions, r.project.collisions) } }
+
+    @Test fun nivelesDeOptimizacion() {
+        val p = Ejemplos.mapa3d(); val l = OptLevel.entries.map { Optimizer.run(p, it) }; assertTrue(l[1].after.tris <= l[0].after.tris && l[2].after.tris <= l[1].after.tris); assertTrue(l[2].after.texBytes < l[0].after.texBytes)
+        for (r in l) println("${r.level.label}: ${"%.2f".format(distintos(p, r.project))} % de píxeles distintos") }
+
+    @Test fun reducirRespetaElError() {
+        // Un plano dividido queda en 2 triángulos; una textura discontinua no se toca.
+        val b = MeshBuilder(); for (i in 0 until 6) for (j in 0 until 6) { val q = listOf(i to j, i to j + 1, i + 1 to j + 1, i + 1 to j).map { (x, z) -> b.v(Vec3(x.toFloat(), 0f, z.toFloat()), Vec3(0f, 1f, 0f), x / 6f, z / 6f, null) }; b.idx("*", q[0], q[1], q[2]); b.idx("*", q[0], q[2], q[3]) }
+        val m = MeshOps.compact(b.build()); assertEquals(72, m.triCount); assertEquals(2, MeshReduce.reduce(m, 0f).triCount); assertTrue(MeshReduce.reduce(m, 0f, 2.5f).triCount > 2)
+        val t = MeshOps.compact(m.with(uv = FloatArray(m.uv.size) { if (it % 2 == 0 && m.uv[it] > .5f) m.uv[it] * 3 else m.uv[it] })); assertTrue(MeshReduce.reduce(t, 0f).triCount > 2)
+        // Un bulto de 5 cm se conserva con 2 cm de margen y desaparece con 10.
+        val h = m.with(pos = FloatArray(m.pos.size) { if (it % 3 == 1 && m.pos[it - 1] == 3f && m.pos[it + 1] == 3f) .05f else m.pos[it] })
+        assertTrue(MeshReduce.reduce(h, .02f).pos.filterIndexed { i, _ -> i % 3 == 1 }.max() > .04f); assertEquals(2, MeshReduce.reduce(h, .1f).triCount) }
+
+    @Test fun contraataqueOptimizadoConservaChoques() {
+        val p = Ejemplos.mapa3d(); fun parte(r: ExportResult, n: String) = String(r.files["map.c"]!!).substringAfter("$n[").substringBefore("};")
+        fun tri(r: ExportResult) = Regex("(\\d+) triángulos").find(String(r.files["LEEME.txt"]!!))!!.groupValues[1].toInt()
+        val a = ContraataqueExporter.export(p, ExportOptions()); val o = Optimizer.run(p, OptLevel.STRONG); val b = ContraataqueExporter.export(o.project, ExportOptions(source = p, tile = OptLevel.STRONG.tile))
+        for (n in listOf("M_SOL", "M_TILES", "M_SP0", "M_SP1")) assertEquals(n, parte(a, n), parte(b, n)); assertTrue(tri(b) < tri(a)) }
 }

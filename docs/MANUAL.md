@@ -102,6 +102,10 @@ Está en el menú de tres puntos y en el panel Juego. Recorrés el mapa en prime
 - La flecha vuelve al inicio. La cruz o Atrás terminan la prueba y la cámara queda como estaba.
 - Se prueban paredes, escaleras, rampas, agua, daño, objetos, zonas y puntos de control. Las puertas aparecen abiertas y no hay enemigos.
 
+### Optimizar
+
+Está en Exportar. Al elegir un nivel se ve cuántos triángulos, vértices y memoria de texturas se ahorran. «Recorrer optimizado» abre Probar mapa con esa versión. El detalle de cada nivel está en EXPORTACION.md.
+
 ## De PS1 a PS2
 
 1. Menú > **Importar**, marcá «PS1» y elegí juntos el modelo (OBJ, GLB o TMD) y sus texturas (PNG o TIM).

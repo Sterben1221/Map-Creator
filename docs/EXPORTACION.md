@@ -45,6 +45,21 @@ JSON con `format: "mcscene"`. Coordenadas en metros, Y arriba, sistema diestro, 
 
 `informe.txt` resume límites superados, texturas ajustadas y avisos. Los límites de textura (256×256 en PS1, 1024×1024 en PS2) y de memoria de video (1 MB y 4 MB) son del hardware. El presupuesto de triángulos es una guía que se cambia en Escena.
 
+## Optimizar antes de exportar
+
+En la ventana Exportar se elige un nivel. La app optimiza una copia: el proyecto, las colisiones y los choques no cambian. La exportación Mapa 2D no se optimiza.
+
+| Nivel | Qué hace |
+|---|---|
+| Sin pérdida | Quita caras que no se pueden ver (dentro de otra pieza, contra el suelo o debajo del mapa), une caras del mismo plano y junta texturas y materiales repetidos. |
+| Media | Además simplifica curvas y relieve con un desvío de hasta 2 cm, y reduce texturas a 128 px (64 en PS1). |
+| Fuerte | Desvío de hasta 6 cm y texturas a 64 px (32 en PS1). |
+
+- Una cara se quita solo si está entera dentro de una caja opaca o apoyada en el suelo. Las puertas no tapan nada, porque se abren.
+- Si tu motor mueve o rompe objetos, usá «No»: al moverlos se verían los huecos de las caras quitadas.
+- En PS1 no se crean aristas de más de 4 m (8 m en PS2), para no deformar más las texturas.
+- En CONTRAATAQUE cada baldosa de textura cubre desde 2 m, 2,6 m o 3,6 m según el nivel. Cuanto más grande, menos triángulos y más borrosa y deformada de cerca.
+
 ## CONTRAATAQUE
 
 Genera `map.c` y `map.h` para reemplazar los del repositorio `contraataque`. Conservan todas las funciones que usa `game.c`, así que no hay que tocar el resto del juego.

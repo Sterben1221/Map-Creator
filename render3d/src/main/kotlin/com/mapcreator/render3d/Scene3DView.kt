@@ -75,7 +75,7 @@ class Scene3DView(ctx: Context, private val host: Scene3DHost) : GLSurfaceView(c
 
     fun refresh() {
         if (width == 0) return; val c = camera
-        play?.let { s -> renderer.frame = Frame(s.project, emptySet(), c.viewProj(aspect()), c.eye(), c.right(), c.up(), c.target, c.dist, false, ViewPreset.PERSPECTIVE, Tool3D.SELECT, -1, null, false, false, false, false, null, retro); requestRender(); return }
+        play?.let { s -> renderer.frame = Frame(s.visual ?: s.project, emptySet(), c.viewProj(aspect()), c.eye(), c.right(), c.up(), c.target, c.dist, false, ViewPreset.PERSPECTIVE, Tool3D.SELECT, -1, null, false, false, false, false, null, retro); requestRender(); return }
         val p = project ?: return
         renderer.frame = Frame(p, selection, c.viewProj(aspect()), c.eye(), c.right(), c.up(), c.target, c.dist, c.ortho, preset, tool, axis, pivot, showGrid, showCol, showMk, wire, faces, retro, guides)
         requestRender()

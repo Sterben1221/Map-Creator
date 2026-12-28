@@ -30,7 +30,7 @@
 
 Comprobado al desarrollar:
 
-- 39 pruebas automáticas de formato, geometría, edición, colocación, imanes, recorrido del mapa, importación, conversión y exportación.
+- 43 pruebas automáticas de formato, geometría, edición, colocación, imanes, recorrido del mapa, optimización, importación, conversión y exportación.
 - Exportación a CONTRAATAQUE: cinco mapas distintos compilados con ps2dev dentro del juego y partidas simuladas de bots en su versión de PC. Falta probarlos en consola o emulador.
 - Los glTF y GLB de los ejemplos pasan el validador oficial de Khronos sin errores.
 - `mapa.h` de PS1 y PS2 compila con GCC para PC. **No se probó en una consola, un emulador ni con ps2sdk.**
